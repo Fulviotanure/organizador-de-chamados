@@ -890,42 +890,7 @@ class AppStore {
   }
 
   getDevelopersForType(typeIdOrName, productIdOrName) {
-    const allDevs = this.getKnownDevelopers();
-
-    const types = this.getTicketTypes();
-    const typeObj = types.find(t => t.id === typeIdOrName || t.name.toLowerCase() === String(typeIdOrName).toLowerCase());
-    const typeName = typeObj ? typeObj.name : String(typeIdOrName || '');
-
-    const products = this.getProducts();
-    const prodObj = products.find(p => p.id === productIdOrName || p.name.toLowerCase() === String(productIdOrName).toLowerCase());
-    const prodName = prodObj ? prodObj.name : String(productIdOrName || '');
-
-    // Product specific developer assignments matching original web application:
-    if (prodName === 'Importer' || prodName === 'Reconcilia') {
-      const allowed = ['Rodrigo Lopes', 'Rodrigo Moro (dev)'];
-      return allDevs.filter(d => allowed.some(a => d.name.toLowerCase().includes(a.toLowerCase())));
-    }
-
-    if (prodName === 'Conciliador Web') {
-      const allowed = ['Cairo Felipe', 'Guilherme', 'Helter Simões', 'Rodrigo Lopes', 'Rodrigo Moro (dev)'];
-      return allDevs.filter(d => allowed.some(a => d.name.toLowerCase().includes(a.toLowerCase())));
-    }
-
-    // Conciliador product matrix by subject/type:
-    const roleMapping = {
-      'Migração': ['Cairo Felipe', 'Helter Simões', 'Guilherme'],
-      'Inclusao': ['Lucas', 'Matheus', 'Rodrigo Lopes', 'Hugo'],
-      'Novo Layout': ['Cairo Felipe', 'Guilherme', 'Helter Simões', 'Matheus', 'Hugo', 'Lucas', 'Rodrigo Moro (dev)'],
-      'Erro': ['Cairo Felipe', 'Guilherme', 'Helter Simões', 'Hugo', 'Lucas', 'Matheus', 'Rodrigo Lopes', 'Rodrigo Moro (dev)'],
-      'Melhoria': ['Cairo Felipe', 'Guilherme', 'Helter Simões', 'Hugo', 'Lucas', 'Matheus', 'Rodrigo Lopes', 'Rodrigo Moro (dev)']
-    };
-
-    if (roleMapping[typeName]) {
-      const allowed = roleMapping[typeName];
-      return allDevs.filter(d => allowed.some(a => d.name.toLowerCase().includes(a.toLowerCase())));
-    }
-
-    return allDevs;
+    return this.getKnownDevelopers();
   }
 
   _matchesActiveDeveloperDemand(d, developerIdOrName) {

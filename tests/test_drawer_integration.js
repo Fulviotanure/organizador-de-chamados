@@ -821,8 +821,8 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
   const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'app.js'), 'utf8');
   const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
-  assert.strictEqual(pkgJson.version, '1.0.67', 'package.json version must be 1.0.67');
-  assert.ok(indexHtml.includes('Versão v1.0.67'), 'index.html must show Versão v1.0.67');
+  assert.strictEqual(pkgJson.version, '1.0.68', 'package.json version must be 1.0.68');
+  assert.ok(indexHtml.includes('Versão v1.0.68'), 'index.html must show Versão v1.0.68');
   assert.ok(indexHtml.includes('id="whatsNewModalOverlay"'), 'index.html must include whatsNewModalOverlay');
   assert.ok(indexHtml.includes('Marcação Laranja de Atrasos no Calendário de Entrega'), 'What\'s New modal must highlight overdue orange calendar feature');
   assert.ok(indexHtml.includes('Nova Aba de Dashboard'), 'What\'s New modal must highlight new Dashboard tab');
@@ -868,7 +868,7 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
       window: {
         appStore: { lastSeenWhatsNewVersion: persistedDiskStorage.get('lastSeenWhatsNewVersion') || null },
         electronAPI: {
-          getAppVersion: async () => '1.0.67',
+          getAppVersion: async () => '1.0.68',
           loadStorage: async (k, def) => persistedDiskStorage.has(k) ? persistedDiskStorage.get(k) : def,
           saveStorage: async (k, v) => { persistedDiskStorage.set(k, v); return { success: true }; }
         }
@@ -886,9 +886,9 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
   const opened1 = await launch1.ctx.checkAndShowWhatsNewModal();
   assert.strictEqual(opened1, true, 'Modal must open on first launch after update');
   assert.strictEqual(launch1.getDlgEl('whatsNewModalOverlay').style.display, 'flex', 'Modal overlay must be visible');
-  assert.strictEqual(launch1.getDlgEl('whatsNewVersionBadge').textContent, 'v1.0.67', 'Badge must show v1.0.67');
-  assert.strictEqual(persistedDiskStorage.get('lastSeenWhatsNewVersion'), '1.0.67', 'Version must be persisted on disk');
-  assert.strictEqual(persistedLocalStorage.get('cc_lastSeenWhatsNewVersion'), '1.0.67', 'Version must be persisted in localStorage');
+  assert.strictEqual(launch1.getDlgEl('whatsNewVersionBadge').textContent, 'v1.0.68', 'Badge must show v1.0.68');
+  assert.strictEqual(persistedDiskStorage.get('lastSeenWhatsNewVersion'), '1.0.68', 'Version must be persisted on disk');
+  assert.strictEqual(persistedLocalStorage.get('cc_lastSeenWhatsNewVersion'), '1.0.68', 'Version must be persisted in localStorage');
 
   // Close modal via confirm button
   await launch1.getDlgEl('btnConfirmWhatsNewModal').click();
@@ -1585,6 +1585,39 @@ console.log('Integration Test 37: "Meus Chamados" fixed filter by logged-in user
     [301, 302, 303],
     'Meus Chamados must list only tickets where user is Responsável or Validador'
   );
+}
+
+// Test 38: Full developer list available for any ticket type and product when creating a ticket
+console.log('Integration Test 38: Full developer list unlocked for all ticket types and products');
+{
+  const storeJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'store.js'), 'utf8');
+  const ctx = { console, window: {} };
+  vm.createContext(ctx);
+  vm.runInContext(storeJs, ctx);
+
+  const store = ctx.window.appStore;
+  const allDevs = store.getKnownDevelopers();
+  const allDevIds = allDevs.map(d => d.id);
+  const ticketTypes = store.getTicketTypes();
+  const products = store.getProducts();
+
+  assert.ok(allDevs.length >= 13, 'Known developers list must contain full team');
+  for (const prod of products) {
+    for (const tType of ticketTypes) {
+      const byName = store.getDevelopersForType(tType.name, prod.name);
+      const byId = store.getDevelopersForType(tType.id, prod.id);
+      assert.deepStrictEqual(
+        Array.from(byName.map(d => d.id)),
+        Array.from(allDevIds),
+        `getDevelopersForType(${tType.name}, ${prod.name}) must return all known developers`
+      );
+      assert.deepStrictEqual(
+        Array.from(byId.map(d => d.id)),
+        Array.from(allDevIds),
+        `getDevelopersForType(${tType.id}, ${prod.id}) must return all known developers`
+      );
+    }
+  }
 }
 
 console.log('\n✅ All drawer integration tests passed successfully!');

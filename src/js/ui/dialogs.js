@@ -265,7 +265,7 @@ function setupAppDialogHandlers() {
   setupWhatsNewHandlers();
 }
 
-const WHATS_NEW_CURRENT_VERSION = '1.0.67';
+const WHATS_NEW_CURRENT_VERSION = '1.0.68';
 let hasShownWhatsNewInSession = false;
 let cachedWhatsNewVersion = null;
 let whatsNewHandlersBound = false;

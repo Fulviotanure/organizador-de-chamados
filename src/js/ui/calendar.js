@@ -793,7 +793,7 @@ function updateDevSelectForCurrentType() {
   const filteredDevs = window.appStore.getDevelopersForType(typeId, prodId);
 
   if (hintEl) {
-    hintEl.textContent = `(${filteredDevs.length} dev(s) aptos)`;
+    hintEl.textContent = `(${filteredDevs.length} dev(s) disponíveis)`;
   }
 
   const prevVal = devSelect.value;
