@@ -3790,24 +3790,10 @@ function syncTicketToTabManager(ticket) {
 }
 window.syncTicketToTabManager = syncTicketToTabManager;
 
-// Ação de Fluxo: Finalizar Chamado (Status: closed - Sem exigir justificativa)
+// Ação de Fluxo: Finalizar Chamado (Status: closed - Execução direta sem janela de confirmação)
 async function handleFinalizeTicket(targetTicket = null) {
   const ticket = targetTicket || selectedTicket;
   if (!ticket) return;
-
-  const ok = await showAppConfirm(
-    `Deseja realmente finalizar e concluir a demanda #${ticket.number || ticket.movideskTicketId || ticket.id.slice(0, 8)}? O status passará para "Concluído".`,
-    'Finalizar Chamado',
-    {
-      confirmText: 'Finalizar Chamado',
-      confirmClass: 'btn-confirm-finalize',
-      icon: '✅',
-      type: 'success',
-      subtitle: 'Conclusão da Demanda'
-    }
-  );
-
-  if (!ok) return;
 
   const statusText = document.getElementById('drawerSaveStatusText');
   if (statusText && ticket === selectedTicket) {
@@ -3862,12 +3848,15 @@ async function handleFinalizeTicket(targetTicket = null) {
       await refreshDrawerActivity(ticket.id);
     }
 
+    if (typeof window.renderFixedFiltersList === 'function') {
+      window.renderFixedFiltersList();
+    }
     renderDemands();
     if (typeof window.triggerActionResync === 'function') {
       window.triggerActionResync(ticket.id);
     }
     if (typeof showToast === 'function') {
-      showToast('✅ Demanda finalizada com sucesso!', 'success');
+      showToast('Demanda finalizada com sucesso!', 'success');
     }
   } catch (err) {
     if (statusText && ticket === selectedTicket) statusText.textContent = '';
@@ -4248,46 +4237,41 @@ async function handleSendToReviewTicket(targetTicket = null) {
   }
 }
 
-// Ação de Fluxo: Retomar Desenvolvimento (Status: in_progress) ou Reabrir Chamado Concluído (Status: queued / Fila)
+// Ação de Fluxo: Retomar Desenvolvimento (Status: in_progress - direto sem modal) ou Reabrir Chamado Concluído (Status: queued / Fila)
 async function handleResumeTicket(targetTicket = null) {
   const ticket = targetTicket || selectedTicket;
   if (!ticket) return;
 
   const isClosed = ticket.status === 'closed' || ticket.status === 'done';
-  const isPaused = ticket.status === 'paused';
   const targetStatus = isClosed ? 'queued' : 'in_progress';
 
-  const result = await promptJustification({
-    icon: isClosed ? '🔄' : '▶️',
-    title: isClosed ? 'Reabrir Chamado' : 'Retomar Desenvolvimento',
-    subtitle: `Demanda #${ticket.number || ticket.id.slice(0, 8)} - ${ticket.title}`,
-    bannerText: isClosed
-      ? 'O chamado será reaberto e voltará para o status "Fila".'
-      : (isPaused 
-        ? 'O chamado sairá da pausa e voltará para "Em Desenvolvimento".' 
-        : 'O chamado sairá de espera e voltará para desenvolvimento ativo ("Em Progresso").'),
-    suggestions: isClosed ? [
-      'Reabrindo para ajustes solicitados pelo cliente',
-      'Correção necessária após homologação',
-      'Novas alterações solicitadas no layout',
-      'Dúvidas reabertas pelo solicitante'
-    ] : (isPaused ? [
-      'Retomando desenvolvimento após pausa',
-      'Ambiente liberado, continuando implementação',
-      'Retomando prioridade do chamado'
-    ] : [
-      'Retomando desenvolvimento após resposta do solicitante',
-      'Informações recebidas, continuando ajustes',
-      'Dúvidas esclarecidas, prosseguindo com a demanda'
-    ]),
-    placeholder: isClosed ? 'Motivo da reabertura do chamado (opcional)...' : 'Observações de retomada (opcional)...',
-    confirmText: isClosed ? 'Reabrir Chamado' : 'Retomar Demanda',
-    confirmClass: isClosed ? 'btn-confirm-review' : 'btn-confirm-start',
-    defaultComment: isClosed,
-    requireReason: false
-  });
+  let result = {
+    confirmed: true,
+    reason: 'Desenvolvimento retomado',
+    addComment: false
+  };
 
-  if (!result.confirmed) return;
+  if (isClosed) {
+    result = await promptJustification({
+      icon: '🔄',
+      title: 'Reabrir Chamado',
+      subtitle: `Demanda #${ticket.number || ticket.id.slice(0, 8)} - ${ticket.title}`,
+      bannerText: 'O chamado será reaberto e voltará para o status "Fila".',
+      suggestions: [
+        'Reabrindo para ajustes solicitados pelo cliente',
+        'Correção necessária após homologação',
+        'Novas alterações solicitadas no layout',
+        'Dúvidas reabertas pelo solicitante'
+      ],
+      placeholder: 'Motivo da reabertura do chamado (opcional)...',
+      confirmText: 'Reabrir Chamado',
+      confirmClass: 'btn-confirm-review',
+      defaultComment: true,
+      requireReason: false
+    });
+
+    if (!result.confirmed) return;
+  }
 
   const defaultReason = isClosed ? 'Chamado reaberto para a fila' : 'Desenvolvimento retomado';
   const reason = result.reason || defaultReason;
@@ -4341,11 +4325,16 @@ async function handleResumeTicket(targetTicket = null) {
       await refreshDrawerActivity(ticket.id);
     }
 
+    if (typeof window.renderFixedFiltersList === 'function') {
+      window.renderFixedFiltersList();
+    }
     renderDemands();
     if (typeof window.triggerActionResync === 'function') {
       window.triggerActionResync(ticket.id);
     }
-    showAppAlert(isClosed ? 'Chamado reaberto e enviado para a Fila!' : 'Demanda retomada para desenvolvimento!', isClosed ? 'Chamado Reaberto' : 'Em Desenvolvimento', 'success');
+    if (typeof showToast === 'function') {
+      showToast(isClosed ? 'Chamado reaberto e enviado para a Fila!' : 'Demanda retomada para desenvolvimento!', 'success');
+    }
   } catch (err) {
     if (statusText && ticket === selectedTicket) statusText.textContent = '';
     showAppAlert('Erro ao processar chamado: ' + err.message, 'Erro', 'error');

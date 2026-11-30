@@ -767,6 +767,8 @@
         const dev = btn.getAttribute('data-dash-goto-list');
         if (!dev || !window.appStore) return;
         window.appStore.activeFilterId = 'all';
+        window.appStore.activeOverdueDev = null;
+        window.appStore.overdueExpanded = false;
         window.appStore.quickFilters.assignedTo = dev === 'Não atribuído' ? ['__NONE__'] : [dev];
         if (typeof window.updateAllFilterDropdownsUI === 'function') window.updateAllFilterDropdownsUI();
         if (typeof window.renderFixedFiltersList === 'function') window.renderFixedFiltersList();

@@ -519,13 +519,72 @@ try {
     assert.strictEqual(lastCopiedText, 'https://importer.conciliadorcontabil.com.br/developer/tickets/dem-abc-987', 'Developer role must generate /developer/ URL');
     context.window.conciliadorAPI.getRolePrefix = () => 'support';
 
-    // Test 32: Finalizing ticket has only single confirmation dialog without success OK modal
-    console.log('Integration Test 32: Single confirmation dialog without OK modal on finalizing ticket');
+    // Test 32: Finalizing and Resuming development run directly without interaction modals, only toast notification
+    console.log('Integration Test 32: Finalize & Resume Development without interaction modals (toast notification only)');
     const finalizeFnCode = drawerJs.match(/async function handleFinalizeTicket[\s\S]*?\n\}/)[0];
-    assert.ok(finalizeFnCode.includes('showAppConfirm'), 'handleFinalizeTicket must retain confirmation dialog');
-    // Success path must not call showAppAlert modal ('Demanda finalizada com sucesso!')
+    assert.ok(!finalizeFnCode.includes('showAppConfirm'), 'handleFinalizeTicket must not display confirmation dialog');
+    assert.ok(!finalizeFnCode.includes('promptJustification'), 'handleFinalizeTicket must not display justification modal');
     assert.ok(!finalizeFnCode.includes("showAppAlert('Demanda finalizada com sucesso!'"), 'handleFinalizeTicket must not display success OK alert modal');
     assert.ok(finalizeFnCode.includes('showToast'), 'handleFinalizeTicket must use non-blocking toast for success feedback');
+
+    const resumeFnCode = drawerJs.match(/async function handleResumeTicket[\s\S]*?\n\}/)[0];
+    assert.ok(resumeFnCode.includes('if (isClosed)'), 'promptJustification in handleResumeTicket must be restricted to reopening closed tickets');
+    assert.ok(!resumeFnCode.includes("showAppAlert(isClosed ?"), 'handleResumeTicket must not display success OK alert modal');
+    assert.ok(resumeFnCode.includes('showToast'), 'handleResumeTicket must use non-blocking toast for success feedback');
+
+    const flowModalCalls = [];
+    const flowToastCalls = [];
+    const flowStatusCalls = [];
+    const flowCtx = {
+      console,
+      Date,
+      setTimeout,
+      selectedTicket: null,
+      document: { getElementById: () => null },
+      window: {
+        conciliadorAPI: {
+          changeTicketStatus: async (id, status, reason) => {
+            flowStatusCalls.push({ id, status, reason });
+          }
+        },
+        appStore: {
+          currentUser: { id: 'u1', name: 'Fulvio Tanure' },
+          demands: [
+            { id: 't-fin', number: 401, status: 'review', title: 'Para finalizar' },
+            { id: 't-res', number: 402, status: 'paused', title: 'Para retomar' }
+          ],
+          saveDemandsCache: async () => {}
+        },
+        renderFixedFiltersList: () => {},
+        triggerActionResync: () => {}
+      },
+      syncTicketToTabManager: () => {},
+      renderDrawerHeaderMetaAndTitle: () => {},
+      renderDrawerWorkflowButtons: () => {},
+      renderSameLayoutTickets: () => {},
+      refreshDrawerActivity: async () => {},
+      renderDemands: () => {},
+      showAppConfirm: async () => { flowModalCalls.push('showAppConfirm'); return true; },
+      promptJustification: async () => { flowModalCalls.push('promptJustification'); return { confirmed: true }; },
+      showAppAlert: async (msg) => { flowModalCalls.push(`showAppAlert:${msg}`); },
+      showToast: (msg, type) => { flowToastCalls.push({ msg, type }); }
+    };
+    flowCtx.window.window = flowCtx.window;
+    vm.createContext(flowCtx);
+    vm.runInContext(`${finalizeFnCode}\n${resumeFnCode}`, flowCtx);
+
+    await flowCtx.handleFinalizeTicket(flowCtx.window.appStore.demands[0]);
+    await flowCtx.handleResumeTicket(flowCtx.window.appStore.demands[1]);
+
+    assert.strictEqual(flowModalCalls.length, 0, 'Finalize and Resume Development must not open any interaction modal');
+    assert.deepStrictEqual(
+      flowStatusCalls.map(c => ({ id: c.id, status: c.status })),
+      [{ id: 't-fin', status: 'done' }, { id: 't-res', status: 'in_progress' }],
+      'Both actions must transition ticket status directly via API'
+    );
+    assert.strictEqual(flowToastCalls.length, 2, 'Both actions must trigger toast notifications');
+    assert.strictEqual(flowToastCalls[0].type, 'success');
+    assert.strictEqual(flowToastCalls[1].type, 'success');
   }
 } catch (e) {
   // If drawer.js has external UI deps not mocked, assert we still test the pure contract
@@ -762,8 +821,8 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
   const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'app.js'), 'utf8');
   const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
-  assert.strictEqual(pkgJson.version, '1.0.66', 'package.json version must be 1.0.66');
-  assert.ok(indexHtml.includes('Versão v1.0.66'), 'index.html must show Versão v1.0.66');
+  assert.strictEqual(pkgJson.version, '1.0.67', 'package.json version must be 1.0.67');
+  assert.ok(indexHtml.includes('Versão v1.0.67'), 'index.html must show Versão v1.0.67');
   assert.ok(indexHtml.includes('id="whatsNewModalOverlay"'), 'index.html must include whatsNewModalOverlay');
   assert.ok(indexHtml.includes('Marcação Laranja de Atrasos no Calendário de Entrega'), 'What\'s New modal must highlight overdue orange calendar feature');
   assert.ok(indexHtml.includes('Nova Aba de Dashboard'), 'What\'s New modal must highlight new Dashboard tab');
@@ -809,7 +868,7 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
       window: {
         appStore: { lastSeenWhatsNewVersion: persistedDiskStorage.get('lastSeenWhatsNewVersion') || null },
         electronAPI: {
-          getAppVersion: async () => '1.0.66',
+          getAppVersion: async () => '1.0.67',
           loadStorage: async (k, def) => persistedDiskStorage.has(k) ? persistedDiskStorage.get(k) : def,
           saveStorage: async (k, v) => { persistedDiskStorage.set(k, v); return { success: true }; }
         }
@@ -827,9 +886,9 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
   const opened1 = await launch1.ctx.checkAndShowWhatsNewModal();
   assert.strictEqual(opened1, true, 'Modal must open on first launch after update');
   assert.strictEqual(launch1.getDlgEl('whatsNewModalOverlay').style.display, 'flex', 'Modal overlay must be visible');
-  assert.strictEqual(launch1.getDlgEl('whatsNewVersionBadge').textContent, 'v1.0.66', 'Badge must show v1.0.66');
-  assert.strictEqual(persistedDiskStorage.get('lastSeenWhatsNewVersion'), '1.0.66', 'Version must be persisted on disk');
-  assert.strictEqual(persistedLocalStorage.get('cc_lastSeenWhatsNewVersion'), '1.0.66', 'Version must be persisted in localStorage');
+  assert.strictEqual(launch1.getDlgEl('whatsNewVersionBadge').textContent, 'v1.0.67', 'Badge must show v1.0.67');
+  assert.strictEqual(persistedDiskStorage.get('lastSeenWhatsNewVersion'), '1.0.67', 'Version must be persisted on disk');
+  assert.strictEqual(persistedLocalStorage.get('cc_lastSeenWhatsNewVersion'), '1.0.67', 'Version must be persisted in localStorage');
 
   // Close modal via confirm button
   await launch1.getDlgEl('btnConfirmWhatsNewModal').click();
@@ -1038,6 +1097,494 @@ console.log('Integration Test 35: Dashboard metrics, pie/bar charts, written sum
   const writtenTxt = dashCtx.window.buildDashboardWrittenReportText(stats);
   assert.ok(writtenTxt.includes('Devolvidos por desenvolvedor:'), 'Written report text must detail returned per dev');
   assert.ok(writtenTxt.includes('Atrasados por desenvolvedor:'), 'Written report text must detail overdue per dev');
+}
+
+// Test 36: Fixed filters removal, V5 migration, and expandable "Atrasados" per-dev filter
+console.log('Integration Test 36: Removed fixed filters, V5 migration & expandable Atrasados filter');
+{
+  const storeJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'store.js'), 'utf8');
+  const iconsJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui', 'icons.js'), 'utf8');
+  const tkJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui', 'table-kanban.js'), 'utf8');
+
+  const RealDate = Date;
+  const fixedNow = new RealDate(2026, 10, 30, 11, 0, 0); // 2026-11-30
+  class MockDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fixedNow.getTime());
+      else super(...args);
+    }
+    static now() { return fixedNow.getTime(); }
+  }
+
+  class MockElement {
+    constructor(tagName = 'div') {
+      this.tagName = String(tagName).toUpperCase();
+      this.id = '';
+      this._className = '';
+      this.dataset = {};
+      this.style = { display: '' };
+      this.children = [];
+      this.parentElement = null;
+      this.parentNode = null;
+      this._innerHTML = '';
+      this.textContent = '';
+      this.title = '';
+      this.attributes = {};
+      this.listeners = new Map();
+      this.value = '';
+      const self = this;
+      this.classList = {
+        add: (...cls) => {
+          const set = new Set(self._className.split(/\s+/).filter(Boolean));
+          cls.forEach(c => set.add(c));
+          self._className = Array.from(set).join(' ');
+        },
+        remove: (...cls) => {
+          const set = new Set(self._className.split(/\s+/).filter(Boolean));
+          cls.forEach(c => set.delete(c));
+          self._className = Array.from(set).join(' ');
+        },
+        contains: (c) => self._className.split(/\s+/).filter(Boolean).includes(c),
+        toggle: (c, force) => {
+          if (force === undefined) force = !self.classList.contains(c);
+          if (force) self.classList.add(c);
+          else self.classList.remove(c);
+        }
+      };
+    }
+    get className() { return this._className; }
+    set className(val) { this._className = String(val || ''); }
+    get innerHTML() { return this._innerHTML; }
+    set innerHTML(val) {
+      this._innerHTML = String(val || '');
+      if (!this._innerHTML) this.children = [];
+    }
+    setAttribute(k, v) { this.attributes[k] = String(v); }
+    getAttribute(k) { return this.attributes[k] ?? null; }
+    hasAttribute(k) { return k in this.attributes; }
+    appendChild(child) {
+      child.parentElement = this;
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    async dispatchClick(target = this) {
+      let stopped = false;
+      const ev = {
+        target,
+        currentTarget: this,
+        preventDefault: () => {},
+        stopPropagation: () => { stopped = true; }
+      };
+      const fns = this.listeners.get('click') || [];
+      for (const fn of fns) {
+        await fn(ev);
+      }
+      if (!stopped && this.parentElement) {
+        await this.parentElement.dispatchClick(target);
+      }
+    }
+    matchesSelector(sel) {
+      if (sel.startsWith('#')) return this.id === sel.slice(1);
+      if (sel.startsWith('.')) return this.classList.contains(sel.slice(1));
+      return this.tagName.toLowerCase() === sel.toLowerCase();
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (cur.matchesSelector(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      if (sel.startsWith('.') && this._innerHTML.includes(sel.slice(1))) {
+        return null;
+      }
+      return null;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (node) => {
+        for (const ch of node.children) {
+          if (ch.matchesSelector(sel)) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) {
+      if (sel === '.btn-delete-filter' || sel === '.btn-edit-filter' || sel === '.overdue-dev-chevron') {
+        if (this._innerHTML.includes(sel.slice(1))) {
+          if (!this._virtualSubEls) this._virtualSubEls = new Map();
+          if (!this._virtualSubEls.has(sel)) {
+            const sub = new MockElement('button');
+            sub.className = sel.slice(1);
+            sub.parentElement = this;
+            this._virtualSubEls.set(sel, sub);
+          }
+          return this._virtualSubEls.get(sel);
+        }
+      }
+      return this.querySelectorAll(sel)[0] || null;
+    }
+  }
+
+  const domElements = new Map();
+  const getEl = (id) => {
+    if (!domElements.has(id)) {
+      const el = new MockElement('div');
+      el.id = id;
+      domElements.set(id, el);
+    }
+    return domElements.get(id);
+  };
+
+  const electronStorage = {
+    fixedFilters: [
+      { id: 'all', name: 'Todas as Demandas', icon: '⚡', isSystem: true, criteria: {} },
+      { id: 'my_demands', name: 'Minhas Demandas', icon: '👤', isSystem: true, criteria: { isMyDemands: true } },
+      { id: 'queued', name: 'Na Fila', icon: '📥', isSystem: true, criteria: { status: ['queued'] } },
+      { id: 'in_progress', name: 'Em Progresso', icon: '🚀', isSystem: true, criteria: { status: ['in_progress', 'progress'] } },
+      { id: 'waiting_n2', name: 'Aguardando Resposta do N2', icon: '⏳', isSystem: true, criteria: { status: ['waiting'] } },
+      { id: 'review', name: 'Em Revisão', icon: '🔍', isSystem: true, criteria: { status: ['review'] } },
+      { id: 'completed', name: 'Chamados Concluídos', icon: '✅', isSystem: true, criteria: { status: ['done'] } },
+      { id: 'completed_documentar', name: 'Concluídos (Documentar)', icon: '📑', isSystem: true, criteria: { status: ['done'], label: 'DOCUMENTAR' } },
+      { id: 'errors_urgent', name: 'Erros & Urgências', icon: '⚠️', isSystem: true, criteria: { type: ['Erro'], isUrgent: true } },
+      { id: 'due_critical', name: 'Prazos Críticos', icon: '🔥', isSystem: true, criteria: { deadline: 'urgent' } },
+      { id: 'favorites', name: 'Favoritos & Marcados', icon: '⭐', isSystem: true, criteria: { favoritesOnly: true } },
+      { id: 'custom_1', name: 'Meu Filtro Custom', icon: '🎯', isSystem: false, criteria: { type: ['Melhoria'] } }
+    ],
+    fixedFiltersMigrationV2: true,
+    fixedFiltersMigrationV3: true,
+    fixedFiltersMigrationV4: true,
+    fixedFiltersMigrationV5: false,
+    fixedFiltersMigrationV6: false,
+    fixedFiltersMigrationV7: false
+  };
+
+  const openedTabs = [];
+  const localMap = new Map();
+  const ctx = {
+    console,
+    Date: MockDate,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    JSON,
+    RegExp,
+    setTimeout,
+    clearTimeout,
+    Node: { TEXT_NODE: 3, ELEMENT_NODE: 1, DOCUMENT_FRAGMENT_NODE: 11 },
+    NodeFilter: { SHOW_TEXT: 4 },
+    escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    localStorage: {
+      getItem: (k) => localMap.has(k) ? localMap.get(k) : null,
+      setItem: (k, v) => localMap.set(k, String(v))
+    },
+    document: {
+      readyState: 'loading',
+      getElementById: (id) => (id === 'demandsTableBody' ? null : getEl(id)),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => new MockElement(tag),
+      addEventListener: () => {}
+    },
+    window: {
+      electronAPI: {
+        loadStorage: async (k, defVal) => (k in electronStorage ? electronStorage[k] : defVal),
+        saveStorage: async (k, val) => { electronStorage[k] = val; }
+      },
+      conciliadorAPI: {
+        setToken: () => {},
+        setUser: () => {}
+      },
+      appTabs: {
+        openTicketTab: (ticket) => openedTabs.push(ticket)
+      },
+      addEventListener: () => {}
+    }
+  };
+  ctx.window.document = ctx.document;
+  ctx.window.localStorage = ctx.localStorage;
+
+  vm.createContext(ctx);
+  vm.runInContext(storeJs, ctx);
+  vm.runInContext(iconsJs, ctx);
+  vm.runInContext(tkJs, ctx);
+
+  const store = ctx.window.appStore;
+  const defaults = store.getDefaultFixedFilters();
+  const defaultIds = defaults.map(f => f.id);
+  assert.ok(!defaultIds.includes('my_demands'), 'my_demands must be removed from default fixed filters');
+  assert.ok(!defaultIds.includes('completed_documentar'), 'completed_documentar must be removed from default fixed filters');
+  assert.ok(!defaultIds.includes('errors_urgent'), 'errors_urgent must be removed from default fixed filters');
+  assert.ok(!defaultIds.includes('due_critical'), 'due_critical must be removed from default fixed filters');
+  assert.ok(defaultIds.includes('my_tickets'), 'my_tickets must exist in default fixed filters');
+  assert.ok(defaultIds.includes('paused'), 'paused must exist in default fixed filters');
+  assert.ok(defaultIds.includes('overdue'), 'overdue must exist in default fixed filters');
+
+  await store.init();
+
+  const migratedIds = store.fixedFilters.map(f => f.id);
+  assert.ok(!migratedIds.includes('my_demands'), 'V5 migration must remove my_demands');
+  assert.ok(!migratedIds.includes('completed_documentar'), 'V5 migration must remove completed_documentar');
+  assert.ok(!migratedIds.includes('errors_urgent'), 'V5 migration must remove errors_urgent');
+  assert.ok(!migratedIds.includes('due_critical'), 'V5 migration must remove due_critical');
+  assert.ok(migratedIds.includes('my_tickets'), 'V6 migration must add my_tickets');
+  assert.ok(migratedIds.includes('paused'), 'V7 migration must add paused');
+  assert.ok(migratedIds.includes('overdue'), 'V5 migration must add overdue');
+  assert.ok(migratedIds.includes('custom_1'), 'V5 migration must preserve user custom filters');
+  assert.strictEqual(electronStorage.fixedFiltersMigrationV5, true, 'V5 migration flag must be persisted');
+  assert.strictEqual(electronStorage.fixedFiltersMigrationV6, true, 'V6 migration flag must be persisted');
+  assert.strictEqual(electronStorage.fixedFiltersMigrationV7, true, 'V7 migration flag must be persisted');
+  assert.strictEqual(store.hasMissingDefaultFilters(), false, 'No missing default filters after V5/V6/V7 migration');
+
+  store.demands = [
+    { id: 'od-1', number: 201, title: 'Não iniciado atrasado', status: 'queued', assignedTo: { id: 'd1', name: 'Cairo Felipe' }, deliveryDueDate: '2026-11-25T23:59:59.000Z' },
+    { id: 'od-2', number: 202, title: 'Em pausa atrasado', status: 'paused', assignedTo: { id: 'd1', name: 'Cairo Felipe' }, deliveryDueDate: '2026-11-26T23:59:59.000Z' },
+    { id: 'od-3', number: 203, title: 'Em progresso atrasado', status: 'in_progress', assignedTo: { id: 'd2', name: 'Lucas' }, deliveryDueDate: '2026-11-27T23:59:59.000Z' },
+    { id: 'od-4', number: 204, title: 'Aguardando N2 atrasado', status: 'waiting_requester', assignedTo: { id: 'd2', name: 'Lucas' }, deliveryDueDate: '2026-11-28T23:59:59.000Z' },
+    { id: 'od-rev', number: 205, title: 'Em revisão atrasado (excluir)', status: 'review', assignedTo: { id: 'd1', name: 'Cairo Felipe' }, deliveryDueDate: '2026-11-20T23:59:59.000Z' },
+    { id: 'od-wrev', number: 206, title: 'Waiting review atrasado (excluir)', status: 'waiting_review', assignedTo: { id: 'd2', name: 'Lucas' }, deliveryDueDate: '2026-11-20T23:59:59.000Z' },
+    { id: 'od-done', number: 207, title: 'Concluído atrasado (excluir)', status: 'done', assignedTo: { id: 'd1', name: 'Cairo Felipe' }, deliveryDueDate: '2026-11-20T23:59:59.000Z' },
+    { id: 'od-today', number: 208, title: 'Prazo hoje (não atrasado)', status: 'queued', assignedTo: { id: 'd1', name: 'Cairo Felipe' }, deliveryDueDate: '2026-11-30T23:59:59.000Z' },
+    { id: 'od-ign', number: 209, title: 'Ignorado atrasado (excluir)', status: 'queued', assignedTo: { id: 'd2', name: 'Lucas' }, deliveryDueDate: '2026-11-10T23:59:59.000Z' }
+  ];
+  store.ignoredTickets = { 'od-ign': true };
+
+  const pausedFilterObj = store.fixedFilters.find(f => f.id === 'paused');
+  assert.ok(pausedFilterObj, 'Pausados filter object must exist');
+  assert.strictEqual(store.countForFilter(pausedFilterObj), 1, 'Pausados must include paused ticket od-2');
+
+  const overdueFilterObj = store.fixedFilters.find(f => f.id === 'overdue');
+  assert.strictEqual(store.countForFilter(overdueFilterObj), 3, 'Atrasados must count queued, in_progress and waiting_requester, excluding paused/review/done/ignored/today');
+
+  const grouped = store.getOverdueDemandsByDeveloper();
+  assert.strictEqual(grouped.total, 3, 'Grouped overdue total must be 3 (excluding paused)');
+  assert.strictEqual(grouped.developers.length, 2, 'Should group into 2 developers');
+  const cairoGroup = grouped.developers.find(d => d.name === 'Cairo Felipe');
+  const lucasGroup = grouped.developers.find(d => d.name === 'Lucas');
+  assert.strictEqual(cairoGroup.count, 1, 'Cairo Felipe must have 1 overdue demand (paused od-2 excluded)');
+  assert.deepStrictEqual(Array.from(cairoGroup.tickets.map(t => t.number)), [201]);
+  assert.strictEqual(lucasGroup.count, 2, 'Lucas must have 2 overdue demands');
+  assert.deepStrictEqual(Array.from(lucasGroup.tickets.map(t => t.number)), [203, 204]);
+
+  // Render sidebar & simulate clicks
+  ctx.renderFixedFiltersList();
+  const listEl = getEl('fixedFiltersList');
+  assert.strictEqual(listEl.querySelectorAll('.overdue-tree-container').length, 0, 'Overdue tree must start collapsed when another filter is active');
+
+  const pausedItem = listEl.children.find(el => el.dataset?.id === 'paused');
+  assert.ok(pausedItem, 'Pausados filter item must be rendered');
+  assert.ok(pausedItem.innerHTML.includes('>1<'), 'Pausados filter badge must display count 1');
+
+  const overdueItem = listEl.children.find(el => el.dataset?.id === 'overdue');
+  assert.ok(overdueItem, 'Overdue filter item must be rendered');
+  assert.ok(overdueItem.innerHTML.includes('>3<'), 'Overdue filter badge must display count 3');
+
+  // Click on "Atrasados" -> activates filter & expands devs + ticket lists
+  await overdueItem.dispatchClick(overdueItem);
+  assert.strictEqual(store.activeFilterId, 'overdue');
+  assert.strictEqual(store.overdueExpanded, true);
+  assert.strictEqual(getEl('activeFilterTitle').textContent, 'Atrasados');
+
+  const tree = listEl.querySelector('#overdueDevsTree');
+  assert.ok(tree, 'Clicking Atrasados must render #overdueDevsTree');
+  const devHeaders = tree.querySelectorAll('.overdue-dev-header');
+  assert.strictEqual(devHeaders.length, 2, 'Tree must render both developers');
+  assert.strictEqual(tree.querySelectorAll('.overdue-ticket-item').length, 0, 'Sidebar must NOT list individual tickets inside the menu');
+  assert.ok(devHeaders.some(h => h.dataset.devName === 'Cairo Felipe' && h.innerHTML.includes('>1<')), 'Cairo Felipe entry must show name and count 1');
+  assert.ok(devHeaders.some(h => h.dataset.devName === 'Lucas' && h.innerHTML.includes('>2<')), 'Lucas entry must show name and count 2');
+
+  // Click on Cairo Felipe header -> filters demands list to Cairo's overdue demands only
+  const cairoHeader = devHeaders.find(h => h.dataset.devName === 'Cairo Felipe');
+  await cairoHeader.dispatchClick(cairoHeader);
+  assert.strictEqual(store.activeOverdueDev, 'Cairo Felipe');
+  assert.strictEqual(getEl('activeFilterTitle').textContent, 'Atrasados · Cairo Felipe');
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [201], 'Filtered demands must show only Cairo Felipe non-paused overdue tickets');
+
+  // Click on Cairo Felipe header again -> clears dev filter back to all overdue demands
+  const refreshedCairoHeader = getEl('fixedFiltersList').querySelector('#overdueDevsTree').querySelectorAll('.overdue-dev-header').find(h => h.dataset.devName === 'Cairo Felipe');
+  await refreshedCairoHeader.dispatchClick(refreshedCairoHeader);
+  assert.strictEqual(store.activeOverdueDev, null);
+  assert.strictEqual(getEl('activeFilterTitle').textContent, 'Atrasados');
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [201, 203, 204], 'Clearing dev selection must show all 3 non-paused overdue tickets in main list');
+
+  // Switch to another filter ('all') -> collapses overdue tree and resets activeOverdueDev
+  const allItem = getEl('fixedFiltersList').children.find(el => el.dataset?.id === 'all');
+  await allItem.dispatchClick(allItem);
+  assert.strictEqual(store.activeFilterId, 'all');
+  assert.strictEqual(store.activeOverdueDev, null);
+  assert.strictEqual(store.overdueExpanded, false);
+  assert.strictEqual(getEl('fixedFiltersList').querySelectorAll('.overdue-tree-container').length, 0, 'Switching away from Atrasados must collapse tree');
+}
+
+// Test 37: Fixed filter "Meus Chamados" (logged-in user as Responsável or Validador)
+console.log('Integration Test 37: "Meus Chamados" fixed filter by logged-in user (Responsável or Validador)');
+{
+  const storeJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'store.js'), 'utf8');
+  const iconsJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui', 'icons.js'), 'utf8');
+  const tkJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui', 'table-kanban.js'), 'utf8');
+
+  class SimpleMockEl {
+    constructor(tagName = 'div') {
+      this.tagName = String(tagName).toUpperCase();
+      this.id = '';
+      this._className = '';
+      this.dataset = {};
+      this.style = { display: '' };
+      this.children = [];
+      this.parentElement = null;
+      this._innerHTML = '';
+      this.textContent = '';
+      this.listeners = new Map();
+      this.value = '';
+    }
+    get className() { return this._className; }
+    set className(val) { this._className = String(val || ''); }
+    get innerHTML() { return this._innerHTML; }
+    set innerHTML(val) {
+      this._innerHTML = String(val || '');
+      if (!this._innerHTML) this.children = [];
+    }
+    appendChild(ch) { ch.parentElement = this; this.children.push(ch); return ch; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    async click() {
+      const fns = this.listeners.get('click') || [];
+      for (const fn of fns) {
+        await fn({ target: this, currentTarget: this, preventDefault: () => {}, stopPropagation: () => {} });
+      }
+    }
+    closest() { return null; }
+    querySelectorAll() { return []; }
+    querySelector() { return null; }
+  }
+
+  const els = new Map();
+  const getEl = (id) => {
+    if (!els.has(id)) {
+      const e = new SimpleMockEl('div');
+      e.id = id;
+      els.set(id, e);
+    }
+    return els.get(id);
+  };
+
+  const electronStorage = {
+    fixedFilters: [
+      { id: 'all', name: 'Todas as Demandas', icon: '⚡', isSystem: true, criteria: {} },
+      { id: 'queued', name: 'Na Fila', icon: '📥', isSystem: true, criteria: { status: ['queued'] } },
+      { id: 'overdue', name: 'Atrasados', icon: '⏰', isSystem: true, criteria: { overdueOnly: true } },
+      { id: 'completed_today', name: 'Concluídos Hoje', icon: '🏁', isSystem: true, criteria: { closedToday: true } },
+      { id: 'ignored', name: 'Chamados Ignorados', icon: '🚫', isSystem: true, criteria: { ignoredOnly: true } }
+    ],
+    fixedFiltersMigrationV2: true,
+    fixedFiltersMigrationV3: true,
+    fixedFiltersMigrationV4: true,
+    fixedFiltersMigrationV5: true,
+    fixedFiltersMigrationV6: false
+  };
+
+  const localMap = new Map();
+  const ctx = {
+    console,
+    Date,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    JSON,
+    RegExp,
+    setTimeout,
+    clearTimeout,
+    Node: { TEXT_NODE: 3, ELEMENT_NODE: 1, DOCUMENT_FRAGMENT_NODE: 11 },
+    NodeFilter: { SHOW_TEXT: 4 },
+    escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    localStorage: {
+      getItem: (k) => localMap.has(k) ? localMap.get(k) : null,
+      setItem: (k, v) => localMap.set(k, String(v))
+    },
+    document: {
+      readyState: 'loading',
+      getElementById: (id) => (id === 'demandsTableBody' ? null : getEl(id)),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => new SimpleMockEl(tag),
+      addEventListener: () => {}
+    },
+    window: {
+      electronAPI: {
+        loadStorage: async (k, defVal) => (k in electronStorage ? electronStorage[k] : defVal),
+        saveStorage: async (k, val) => { electronStorage[k] = val; }
+      },
+      conciliadorAPI: { setToken: () => {}, setUser: () => {} },
+      addEventListener: () => {}
+    }
+  };
+  ctx.window.document = ctx.document;
+  ctx.window.localStorage = ctx.localStorage;
+
+  vm.createContext(ctx);
+  vm.runInContext(storeJs, ctx);
+  vm.runInContext(iconsJs, ctx);
+  vm.runInContext(tkJs, ctx);
+
+  const store = ctx.window.appStore;
+  await store.init();
+
+  const myTicketsFilter = store.fixedFilters.find(f => f.id === 'my_tickets');
+  assert.ok(myTicketsFilter, 'V6 migration must insert my_tickets filter');
+  assert.strictEqual(store.fixedFilters[1].id, 'my_tickets', 'my_tickets must appear right after all');
+  assert.strictEqual(myTicketsFilter.name, 'Meus Chamados');
+  assert.strictEqual(electronStorage.fixedFiltersMigrationV6, true);
+
+  store.demands = [
+    { id: 'mt-1', number: 301, title: 'Sou Responsável (com acento)', status: 'in_progress', assignedTo: { id: 'other-id', name: 'Fúlvio Tanure' }, reviewer: { id: 'dev-2', name: 'Lucas' } },
+    { id: 'mt-2', number: 302, title: 'Sou Validador', status: 'review', assignedTo: { id: 'dev-2', name: 'Lucas' }, reviewer: { id: 'user-fulvio', name: 'Fulvio Tanure' } },
+    { id: 'mt-3', number: 303, title: 'Sou Responsável e Validador', status: 'queued', assignedTo: { id: 'user-fulvio', name: 'Fulvio Tanure' }, reviewerName: 'Fulvio Tanure' },
+    { id: 'mt-req', number: 304, title: 'Apenas Solicitante (não deve listar)', status: 'queued', requestedById: 'user-fulvio', requestedBy: { id: 'user-fulvio', name: 'Fulvio Tanure' }, assignedTo: { id: 'dev-2', name: 'Lucas' } },
+    { id: 'mt-other', number: 305, title: 'De outro dev e validador', status: 'queued', assignedTo: { id: 'dev-2', name: 'Lucas' }, reviewer: { id: 'dev-3', name: 'Cairo Felipe' } },
+    { id: 'mt-ign', number: 306, title: 'Meu mas ignorado', status: 'queued', assignedTo: { id: 'user-fulvio', name: 'Fulvio Tanure' } }
+  ];
+  store.ignoredTickets = { 'mt-ign': true };
+
+  // Without currentUser -> returns 0
+  store.currentUser = null;
+  assert.strictEqual(store.countForFilter(myTicketsFilter), 0, 'Without logged-in user, Meus Chamados count must be 0');
+
+  // With logged-in user
+  store.currentUser = { id: 'user-fulvio', name: 'Fulvio Tanure' };
+  assert.strictEqual(store.countForFilter(myTicketsFilter), 3, 'Meus Chamados must count tickets where logged user is Responsável or Validador (excluding requestedBy and ignored)');
+
+  ctx.renderFixedFiltersList();
+  const listEl = getEl('fixedFiltersList');
+  const myTicketsItem = listEl.children.find(el => el.dataset?.id === 'my_tickets');
+  assert.ok(myTicketsItem, 'Meus Chamados item must render in sidebar');
+  assert.ok(myTicketsItem.innerHTML.includes('>3<'), 'Meus Chamados badge must show count 3');
+
+  await myTicketsItem.click();
+  assert.strictEqual(store.activeFilterId, 'my_tickets');
+  assert.strictEqual(getEl('activeFilterTitle').textContent, 'Meus Chamados · Fulvio Tanure');
+  assert.deepStrictEqual(
+    Array.from(store.getFilteredDemands().map(t => t.number)).sort((a, b) => a - b),
+    [301, 302, 303],
+    'Meus Chamados must list only tickets where user is Responsável or Validador'
+  );
 }
 
 console.log('\n✅ All drawer integration tests passed successfully!');

@@ -5,6 +5,8 @@ class AppStore {
     this.importerTotal = 0;
     this.lastSync = null;
     this.activeFilterId = 'all';
+    this.activeOverdueDev = null;
+    this.overdueExpanded = false;
     this.activeView = 'table'; // 'table' | 'kanban'
     this.kanbanGroupBy = 'status'; // 'status' | 'developer'
     this.searchQuery = '';
@@ -227,11 +229,156 @@ class AppStore {
             await window.electronAPI.saveStorage('fixedFiltersMigrationV4', true);
             await this.saveFixedFilters();
           }
+
+          // Check if migration V5 was already processed; remove deprecated filters and add 'overdue'
+          const migrationDoneV5 = await window.electronAPI.loadStorage('fixedFiltersMigrationV5', false);
+          if (!migrationDoneV5) {
+            const removedIds = new Set(['my_demands', 'completed_documentar', 'errors_urgent', 'due_critical']);
+            this.fixedFilters = this.fixedFilters.filter(f => !removedIds.has(f.id));
+
+            if (!this.fixedFilters.some(f => f.id === 'overdue')) {
+              const overdueFilter = {
+                id: 'overdue',
+                name: 'Atrasados',
+                icon: '⏰',
+                color: '#ef4444',
+                isSystem: true,
+                criteria: { overdueOnly: true }
+              };
+              const reviewIdx = this.fixedFilters.findIndex(f => f.id === 'review');
+              const completedIdx = this.fixedFilters.findIndex(f => f.id === 'completed');
+              if (reviewIdx !== -1) {
+                this.fixedFilters.splice(reviewIdx + 1, 0, overdueFilter);
+              } else if (completedIdx !== -1) {
+                this.fixedFilters.splice(completedIdx, 0, overdueFilter);
+              } else {
+                this.fixedFilters.push(overdueFilter);
+              }
+            }
+
+            await window.electronAPI.saveStorage('fixedFiltersMigrationV5', true);
+            await this.saveFixedFilters();
+          }
+
+          // Check if migration V6 was already processed; add 'my_tickets' right after 'all'
+          const migrationDoneV6 = await window.electronAPI.loadStorage('fixedFiltersMigrationV6', false);
+          if (!migrationDoneV6) {
+            if (!this.fixedFilters.some(f => f.id === 'my_tickets')) {
+              const myTicketsFilter = {
+                id: 'my_tickets',
+                name: 'Meus Chamados',
+                icon: '👤',
+                color: '#38bdf8',
+                isSystem: true,
+                criteria: { isMyTickets: true }
+              };
+              const allIdx = this.fixedFilters.findIndex(f => f.id === 'all');
+              if (allIdx !== -1) {
+                this.fixedFilters.splice(allIdx + 1, 0, myTicketsFilter);
+              } else {
+                this.fixedFilters.unshift(myTicketsFilter);
+              }
+            }
+            await window.electronAPI.saveStorage('fixedFiltersMigrationV6', true);
+            await this.saveFixedFilters();
+          }
+
+          // Check if migration V7 was already processed; add 'paused' right after 'in_progress'
+          const migrationDoneV7 = await window.electronAPI.loadStorage('fixedFiltersMigrationV7', false);
+          if (!migrationDoneV7) {
+            if (!this.fixedFilters.some(f => f.id === 'paused')) {
+              const pausedFilter = {
+                id: 'paused',
+                name: 'Pausados',
+                icon: '⏸️',
+                color: '#f59e0b',
+                isSystem: true,
+                criteria: { status: ['paused', 'paus'] }
+              };
+              const inProgIdx = this.fixedFilters.findIndex(f => f.id === 'in_progress');
+              const waitingIdx = this.fixedFilters.findIndex(f => f.id === 'waiting_n2');
+              if (inProgIdx !== -1) {
+                this.fixedFilters.splice(inProgIdx + 1, 0, pausedFilter);
+              } else if (waitingIdx !== -1) {
+                this.fixedFilters.splice(waitingIdx, 0, pausedFilter);
+              } else {
+                this.fixedFilters.push(pausedFilter);
+              }
+            }
+            await window.electronAPI.saveStorage('fixedFiltersMigrationV7', true);
+            await this.saveFixedFilters();
+          }
         } else {
           this.fixedFilters = this.getDefaultFixedFilters();
           await window.electronAPI.saveStorage('fixedFiltersMigrationV2', true);
           await window.electronAPI.saveStorage('fixedFiltersMigrationV3', true);
           await window.electronAPI.saveStorage('fixedFiltersMigrationV4', true);
+          await window.electronAPI.saveStorage('fixedFiltersMigrationV5', true);
+          await window.electronAPI.saveStorage('fixedFiltersMigrationV6', true);
+          await window.electronAPI.saveStorage('fixedFiltersMigrationV7', true);
+          await this.saveFixedFilters();
+        }
+
+        // Garantir que o filtro Pausados sempre exista em fixedFilters
+        if (!this.fixedFilters.some(f => f.id === 'paused')) {
+          const pausedFilter = {
+            id: 'paused',
+            name: 'Pausados',
+            icon: '⏸️',
+            color: '#f59e0b',
+            isSystem: true,
+            criteria: { status: ['paused', 'paus'] }
+          };
+          const inProgIdx = this.fixedFilters.findIndex(f => f.id === 'in_progress');
+          const waitingIdx = this.fixedFilters.findIndex(f => f.id === 'waiting_n2');
+          if (inProgIdx !== -1) {
+            this.fixedFilters.splice(inProgIdx + 1, 0, pausedFilter);
+          } else if (waitingIdx !== -1) {
+            this.fixedFilters.splice(waitingIdx, 0, pausedFilter);
+          } else {
+            this.fixedFilters.push(pausedFilter);
+          }
+          await this.saveFixedFilters();
+        }
+
+        // Garantir que o filtro Meus Chamados sempre exista em fixedFilters
+        if (!this.fixedFilters.some(f => f.id === 'my_tickets')) {
+          const myTicketsFilter = {
+            id: 'my_tickets',
+            name: 'Meus Chamados',
+            icon: '👤',
+            color: '#38bdf8',
+            isSystem: true,
+            criteria: { isMyTickets: true }
+          };
+          const allIdx = this.fixedFilters.findIndex(f => f.id === 'all');
+          if (allIdx !== -1) {
+            this.fixedFilters.splice(allIdx + 1, 0, myTicketsFilter);
+          } else {
+            this.fixedFilters.unshift(myTicketsFilter);
+          }
+          await this.saveFixedFilters();
+        }
+
+        // Garantir que o filtro Atrasados sempre exista em fixedFilters
+        if (!this.fixedFilters.some(f => f.id === 'overdue')) {
+          const overdueFilter = {
+            id: 'overdue',
+            name: 'Atrasados',
+            icon: '⏰',
+            color: '#ef4444',
+            isSystem: true,
+            criteria: { overdueOnly: true }
+          };
+          const reviewIdx = this.fixedFilters.findIndex(f => f.id === 'review');
+          const completedIdx = this.fixedFilters.findIndex(f => f.id === 'completed');
+          if (reviewIdx !== -1) {
+            this.fixedFilters.splice(reviewIdx + 1, 0, overdueFilter);
+          } else if (completedIdx !== -1) {
+            this.fixedFilters.splice(completedIdx, 0, overdueFilter);
+          } else {
+            this.fixedFilters.push(overdueFilter);
+          }
           await this.saveFixedFilters();
         }
 
@@ -279,6 +426,7 @@ class AppStore {
         } else {
           this.activeFilterId = 'all';
         }
+        this.overdueExpanded = (this.activeFilterId === 'overdue');
         if (this.activeFilterId === 'all') {
           this.sortBy = 'number_desc';
         }
@@ -286,6 +434,7 @@ class AppStore {
         console.warn('Storage init fallback to defaults:', err);
         this.fixedFilters = this.getDefaultFixedFilters();
         this.activeFilterId = 'all';
+        this.overdueExpanded = false;
         this.sortBy = 'number_desc';
       }
     } else {
@@ -308,6 +457,7 @@ class AppStore {
       } else {
         this.activeFilterId = 'all';
       }
+      this.overdueExpanded = (this.activeFilterId === 'overdue');
       if (this.activeFilterId === 'all') {
         this.sortBy = 'number_desc';
       }
@@ -319,6 +469,10 @@ class AppStore {
     if (!filterId) return;
     const prevFilterId = this.activeFilterId;
     this.activeFilterId = filterId;
+    if (filterId !== 'overdue') {
+      this.activeOverdueDev = null;
+      this.overdueExpanded = false;
+    }
 
     // Na aba "Todos", organizar por padrão o maior chamado no topo (número decrescente)
     if (filterId === 'all') {
@@ -358,13 +512,13 @@ class AppStore {
         criteria: {}
       },
       {
-        id: 'my_demands',
-        name: 'Minhas Demandas',
+        id: 'my_tickets',
+        name: 'Meus Chamados',
         icon: '👤',
-        color: '#3b82f6',
+        color: '#38bdf8',
         isSystem: true,
         criteria: {
-          isMyDemands: true
+          isMyTickets: true
         }
       },
       {
@@ -388,6 +542,16 @@ class AppStore {
         }
       },
       {
+        id: 'paused',
+        name: 'Pausados',
+        icon: '⏸️',
+        color: '#f59e0b',
+        isSystem: true,
+        criteria: {
+          status: ['paused', 'paus']
+        }
+      },
+      {
         id: 'waiting_n2',
         name: 'Aguardando Resposta do N2',
         icon: '⏳',
@@ -408,6 +572,16 @@ class AppStore {
         }
       },
       {
+        id: 'overdue',
+        name: 'Atrasados',
+        icon: '⏰',
+        color: '#ef4444',
+        isSystem: true,
+        criteria: {
+          overdueOnly: true
+        }
+      },
+      {
         id: 'completed',
         name: 'Chamados Concluídos',
         icon: '✅',
@@ -425,38 +599,6 @@ class AppStore {
         isSystem: true,
         criteria: {
           closedToday: true
-        }
-      },
-      {
-        id: 'completed_documentar',
-        name: 'Concluídos (Documentar)',
-        icon: '📑',
-        color: '#0891b2',
-        isSystem: true,
-        criteria: {
-          status: ['done', 'closed', 'finished', 'completed', 'concluido', 'finalizado'],
-          label: 'DOCUMENTAR'
-        }
-      },
-      {
-        id: 'errors_urgent',
-        name: 'Erros & Urgências',
-        icon: '⚠️',
-        color: '#ef4444',
-        isSystem: true,
-        criteria: {
-          type: ['Erro'],
-          isUrgent: true
-        }
-      },
-      {
-        id: 'due_critical',
-        name: 'Prazos Críticos',
-        icon: '🔥',
-        color: '#fb923c',
-        isSystem: true,
-        criteria: {
-          deadline: 'urgent' // overdue or today
         }
       },
       {
@@ -886,6 +1028,43 @@ class AppStore {
     });
   }
 
+  _normalizePersonName(val) {
+    return String(val || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  isCurrentUserAssigneeOrReviewer(ticket) {
+    if (!ticket || !this.currentUser) return false;
+    const userId = this.currentUser.id;
+    const rawUserName = this._normalizePersonName(this.currentUser.name);
+    const hasValidUserName = Boolean(rawUserName && rawUserName !== '-' && rawUserName !== 'nao atribuido');
+    if (!userId && !hasValidUserName) return false;
+
+    const matchesPerson = (personId, personNameRaw) => {
+      if (userId && personId && String(personId) === String(userId)) return true;
+      const personName = this._normalizePersonName(personNameRaw);
+      if (!personName || personName === '-' || personName === 'nao atribuido') return false;
+      if (!hasValidUserName) return false;
+      return personName === rawUserName || personName.includes(rawUserName) || rawUserName.includes(personName);
+    };
+
+    const asg = ticket.assignedTo;
+    const asgId = ticket.assignedToId || (asg && typeof asg === 'object' ? asg.id : null);
+    const asgName = (asg && typeof asg === 'object') ? (asg.name || '') : (typeof asg === 'string' ? asg : '');
+    if (matchesPerson(asgId, asgName)) return true;
+
+    const rev = ticket.reviewer;
+    const revId = ticket.reviewerId || (rev && typeof rev === 'object' ? rev.id : null);
+    const revName = ticket.reviewerName || ((rev && typeof rev === 'object') ? (rev.name || '') : (typeof rev === 'string' ? rev : ''));
+    if (matchesPerson(revId, revName)) return true;
+
+    return false;
+  }
+
   isTicketForCurrentUser(ticket) {
     if (!ticket) return false;
     if (!this.currentUser) return true;
@@ -1103,6 +1282,16 @@ class AppStore {
       return false;
     }
 
+    // 2c. Fixed Filter: Overdue only (all active dev positions, excluding review/done/ignored)
+    if (criteria.overdueOnly && !this.isTicketOverdue(ticket, false, now, false)) {
+      return false;
+    }
+
+    // 2d. Fixed Filter: Meus Chamados (apenas responsável ou validador do usuário logado)
+    if (criteria.isMyTickets && !this.isCurrentUserAssigneeOrReviewer(ticket)) {
+      return false;
+    }
+
     // 3. Fixed Filter: My Demands
     if (criteria.isMyDemands && this.currentUser) {
       const isAssigned = ticket.assignedToId === this.currentUser.id ||
@@ -1261,9 +1450,17 @@ class AppStore {
 
     // 1. Filter
     const filtered = this.demands.filter(ticket => {
-      // Fixed Filter Criteria (including Ignored, Favorites, ClosedToday, MyDemands, Status, Type, Dev, Reviewer, DB, Deadline, Label)
+      // Fixed Filter Criteria (including Ignored, Favorites, ClosedToday, OverdueOnly, MyDemands, Status, Type, Dev, Reviewer, DB, Deadline, Label)
       if (!this.matchesFixedCriteria(ticket, criteria, now, todayStr)) {
         return false;
+      }
+
+      // Developer sub-filter when expanded "Atrasados" filter has a specific dev selected
+      if (this.activeFilterId === 'overdue' && this.activeOverdueDev) {
+        const devName = (ticket.assignedTo?.name && ticket.assignedTo.name.trim()) ? ticket.assignedTo.name.trim() : 'Não atribuído';
+        if (devName.toLowerCase() !== String(this.activeOverdueDev).toLowerCase()) {
+          return false;
+        }
       }
 
       // Text search across number, title, movidesk, database, developer, layout
@@ -1489,19 +1686,65 @@ class AppStore {
 
   _classifyTicketStatus(ticket) {
     const s = String(ticket?.status || '').toLowerCase().trim();
-    if (['done', 'closed', 'finished', 'completed', 'concluido', 'finalizado'].includes(s)) {
+    if (['done', 'closed', 'finished', 'completed', 'concluido', 'concluído', 'finalizado', 'cancelled', 'canceled', 'archived'].includes(s)) {
       return 'done';
     }
-    if (s === 'review' || s === 'waiting_review') {
+    if (s === 'review' || s === 'waiting_review' || s.includes('review') || s.includes('revis')) {
       return 'review';
     }
-    if (s === 'in_progress' || s === 'progress') {
+    if (s === 'in_progress' || s === 'progress' || s.includes('progres')) {
       return 'inProgress';
     }
-    if (s === 'paused' || s.includes('waiting') || s.includes('requester') || s.includes('creator')) {
+    if (s === 'paused' || s.includes('paus') || s.includes('waiting') || s.includes('requester') || s.includes('creator')) {
       return 'pausedWaiting';
     }
     return 'queued';
+  }
+
+  getOverdueDemandsByDeveloper(now = new Date()) {
+    const overdueTickets = (this.demands || []).filter(t => this.isTicketOverdue(t, false, now, false));
+    const devMap = new Map();
+
+    overdueTickets.forEach(t => {
+      const rawName = (t.assignedTo?.name && t.assignedTo.name.trim()) ? t.assignedTo.name.trim() : '';
+      const isUnassigned = !rawName || rawName === 'Não atribuído';
+      const devName = isUnassigned ? 'Não atribuído' : rawName;
+      const devId = isUnassigned ? '__NONE__' : (t.assignedToId || t.assignedTo?.id || devName);
+
+      if (!devMap.has(devName)) {
+        devMap.set(devName, {
+          id: devId,
+          name: devName,
+          isUnassigned,
+          count: 0,
+          tickets: []
+        });
+      }
+      const group = devMap.get(devName);
+      group.tickets.push(t);
+      group.count = group.tickets.length;
+    });
+
+    const groups = Array.from(devMap.values());
+    groups.forEach(g => {
+      g.tickets.sort((a, b) => {
+        const da = new Date(a.deliveryDueDate || a.clientDueDate || 0).getTime();
+        const db = new Date(b.deliveryDueDate || b.clientDueDate || 0).getTime();
+        if (da !== db) return da - db;
+        return (a.number || 0) - (b.number || 0);
+      });
+    });
+
+    groups.sort((a, b) => {
+      if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.name.localeCompare(b.name);
+    });
+
+    return {
+      total: overdueTickets.length,
+      developers: groups
+    };
   }
 
   _isTicketClosedOnDate(ticket, now = new Date()) {
@@ -1578,6 +1821,8 @@ class AppStore {
 
   isTicketOverdue(ticket, includeReview = false, now = new Date(), ignoreCheck = false) {
     if (!ticket || (!ignoreCheck && this.isIgnored(ticket.id))) return false;
+    const rawStatus = String(ticket?.status || '').toLowerCase().trim();
+    if (rawStatus === 'paused' || rawStatus.includes('paus')) return false;
     const cat = this._classifyTicketStatus(ticket);
     if (cat === 'done') return false;
     if (!includeReview && cat === 'review') return false;

@@ -601,6 +601,110 @@ body {
   border-color: #34d399;
 }
 
+/* Overdue Expandable Filter Tree (Sidebar) */
+.filter-item.filter-item-overdue.active {
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.filter-badge.filter-badge-danger {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.filter-item.filter-item-overdue.active .filter-badge {
+  background: rgba(244, 63, 94, 0.25);
+  color: #fecdd3;
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.overdue-expand-toggle {
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.75;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.18s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.overdue-expand-toggle:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.overdue-expand-toggle.expanded svg {
+  transform: rotate(180deg);
+}
+
+.overdue-tree-container {
+  margin: 2px 0 6px 10px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(244, 63, 94, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.overdue-empty-state {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 6px 8px;
+}
+
+.overdue-dev-header {
+  width: 100%;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.overdue-dev-header:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8fafc;
+}
+
+.overdue-dev-header.active {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.32);
+  color: #fecdd3;
+  font-weight: 600;
+}
+
+.overdue-dev-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.overdue-dev-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  flex-shrink: 0;
+}
+
 .btn-danger {
   background: #1E293B;
   border: 1px solid rgba(244, 63, 94, 0.3);

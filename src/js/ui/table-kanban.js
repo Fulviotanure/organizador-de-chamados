@@ -106,22 +106,35 @@ function renderFixedFiltersList() {
   filters.forEach(f => {
     const count = window.appStore.countForFilter(f);
     const item = document.createElement('div');
-    const isDangerFilter = (f.id === 'errors_urgent');
-    item.className = `filter-item ${f.id === activeId ? 'active' : ''}${isDangerFilter ? ' filter-item-danger' : ''}`;
+    const isOverdueFilter = (f.id === 'overdue');
+    const isDangerFilter = isOverdueFilter || (f.id === 'errors_urgent');
+    const isExpanded = isOverdueFilter && Boolean(window.appStore.overdueExpanded);
+    item.className = `filter-item ${f.id === activeId ? 'active' : ''}${isDangerFilter ? ' filter-item-danger' : ''}${isOverdueFilter ? ' filter-item-overdue' : ''}${isExpanded ? ' expanded' : ''}`;
     item.dataset.id = f.id;
 
-    const canDeleteOrEdit = (f.id !== 'all');
+    const canDeleteOrEdit = (f.id !== 'all' && f.id !== 'my_tickets' && !isOverdueFilter);
     const iconHtml = window.getFilterIconHtml ? window.getFilterIconHtml(f) : (f.icon || '🎯');
     const editIconHtml = window.renderIcon ? window.renderIcon('edit') : '✏️';
     const trashIconHtml = window.renderIcon ? window.renderIcon('trash') : '🗑️';
+    const currentUserName = window.appStore.currentUser?.name;
+    const filterTitle = (f.id === 'my_tickets' && currentUserName)
+      ? `${f.name}: Responsável ou Validador = ${currentUserName}`
+      : f.name;
 
     item.innerHTML = `
       <div class="filter-item-left">
         <span class="filter-icon">${iconHtml}</span>
-        <span class="filter-name" title="${f.name}">${f.name}</span>
+        <span class="filter-name" title="${escapeHtml(filterTitle)}">${escapeHtml(f.name)}</span>
       </div>
       <div style="display: flex; align-items: center; gap: 6px;">
-        <span class="filter-badge">${count}</span>
+        <span class="filter-badge${isOverdueFilter && count > 0 ? ' filter-badge-danger' : ''}">${count}</span>
+        ${isOverdueFilter ? `
+          <button type="button" class="overdue-expand-toggle${isExpanded ? ' expanded' : ''}" title="${isExpanded ? 'Recolher atrasados por dev' : 'Expandir atrasados por dev'}" aria-expanded="${isExpanded ? 'true' : 'false'}">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 4.5L6 8L9.5 4.5"/>
+            </svg>
+          </button>
+        ` : ''}
         ${canDeleteOrEdit ? `
           <div class="filter-actions">
             <button class="filter-action-btn btn-edit-filter" title="Editar Filtro">${editIconHtml}</button>
@@ -134,10 +147,47 @@ function renderFixedFiltersList() {
     // Click to activate filter
     item.addEventListener('click', async (e) => {
       if (e.target.closest('.filter-action-btn')) return;
+
+      if (isOverdueFilter) {
+        if (e.target.closest('.overdue-expand-toggle')) {
+          e.stopPropagation();
+          window.appStore.overdueExpanded = !window.appStore.overdueExpanded;
+          renderFixedFiltersList();
+          return;
+        }
+
+        if (window.appStore.activeFilterId !== 'overdue') {
+          if (typeof window.appStore.setActiveFilterId === 'function') {
+            await window.appStore.setActiveFilterId('overdue');
+          } else {
+            window.appStore.activeFilterId = 'overdue';
+          }
+          window.appStore.activeOverdueDev = null;
+          window.appStore.overdueExpanded = true;
+          renderFixedFiltersList();
+          renderDemands();
+          return;
+        }
+
+        if (window.appStore.activeOverdueDev) {
+          window.appStore.activeOverdueDev = null;
+          window.appStore.overdueExpanded = true;
+          renderFixedFiltersList();
+          renderDemands();
+          return;
+        }
+
+        window.appStore.overdueExpanded = !window.appStore.overdueExpanded;
+        renderFixedFiltersList();
+        return;
+      }
+
       if (typeof window.appStore.setActiveFilterId === 'function') {
         await window.appStore.setActiveFilterId(f.id);
       } else {
         window.appStore.activeFilterId = f.id;
+        window.appStore.activeOverdueDev = null;
+        window.appStore.overdueExpanded = false;
         if (f.id === 'all') {
           window.appStore.sortBy = 'number_desc';
         }
@@ -170,6 +220,50 @@ function renderFixedFiltersList() {
     }
 
     container.appendChild(item);
+
+    if (isOverdueFilter && isExpanded && typeof window.appStore.getOverdueDemandsByDeveloper === 'function') {
+      const tree = document.createElement('div');
+      tree.className = 'overdue-tree-container';
+      tree.id = 'overdueDevsTree';
+
+      const overdueData = window.appStore.getOverdueDemandsByDeveloper();
+      if (!overdueData.developers || overdueData.developers.length === 0) {
+        tree.innerHTML = '<div class="overdue-empty-state">Nenhum chamado atrasado no momento.</div>';
+      } else {
+        overdueData.developers.forEach(dev => {
+          const devKey = dev.name.toLowerCase();
+          const isDevSelected = (activeId === 'overdue' && window.appStore.activeOverdueDev && window.appStore.activeOverdueDev.toLowerCase() === devKey);
+
+          const devHeader = document.createElement('button');
+          devHeader.type = 'button';
+          devHeader.className = `overdue-dev-header${isDevSelected ? ' active' : ''}`;
+          devHeader.dataset.devName = dev.name;
+          devHeader.title = `${dev.name}: ${dev.count} chamado(s) atrasado(s) (clique para filtrar na lista)`;
+          devHeader.innerHTML = `
+            <span class="overdue-dev-name">${escapeHtml(dev.name)}</span>
+            <span class="overdue-dev-count">${dev.count}</span>
+          `;
+
+          devHeader.addEventListener('click', async () => {
+            if (window.appStore.activeFilterId !== 'overdue') {
+              if (typeof window.appStore.setActiveFilterId === 'function') {
+                await window.appStore.setActiveFilterId('overdue');
+              } else {
+                window.appStore.activeFilterId = 'overdue';
+              }
+            }
+            window.appStore.overdueExpanded = true;
+            window.appStore.activeOverdueDev = isDevSelected ? null : dev.name;
+            renderFixedFiltersList();
+            renderDemands();
+          });
+
+          tree.appendChild(devHeader);
+        });
+      }
+
+      container.appendChild(tree);
+    }
   });
 }
 
@@ -188,7 +282,15 @@ function renderDemands() {
   const iconEl = document.getElementById('activeFilterIcon');
   const countEl = document.getElementById('activeFilterCount');
 
-  if (titleEl) titleEl.textContent = activePreset.name;
+  if (titleEl) {
+    if (activePreset.id === 'overdue' && window.appStore.activeOverdueDev) {
+      titleEl.textContent = `${activePreset.name} · ${window.appStore.activeOverdueDev}`;
+    } else if (activePreset.id === 'my_tickets' && window.appStore.currentUser?.name) {
+      titleEl.textContent = `${activePreset.name} · ${window.appStore.currentUser.name}`;
+    } else {
+      titleEl.textContent = activePreset.name;
+    }
+  }
   if (iconEl) iconEl.innerHTML = window.getFilterIconHtml ? window.getFilterIconHtml(activePreset) : (activePreset.icon || '⚡');
   if (countEl) countEl.textContent = `${filteredDemands.length} de ${window.appStore.demands.length}`;
 
@@ -1277,6 +1379,7 @@ const filterConfigs = {
     options: [
       { value: 'queued', label: 'Na Fila', icon: '📥' },
       { value: 'in_progress', label: 'Em Progresso', icon: '🚀' },
+      { value: 'paused', label: 'Pausados', icon: '⏸️' },
       { value: 'waiting_n2', label: 'Aguardando Resposta do N2', icon: '⏳' },
       { value: 'review', label: 'Em Revisão', icon: '🔍' },
       { value: 'done', label: 'Concluídos (Todos)', icon: '✅' },

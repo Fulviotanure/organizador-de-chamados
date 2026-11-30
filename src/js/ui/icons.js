@@ -96,6 +96,10 @@
       color: '#F59E0B',
       svg: '<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2ZM12 6.5C11.45 6.5 11 6.95 11 7.5V12.25C11 12.6 11.18 12.92 11.47 13.1L14.97 15.2C15.44 15.48 16.06 15.33 16.34 14.86C16.62 14.39 16.47 13.77 16 13.49L13 11.69V7.5C13 6.95 12.55 6.5 12 6.5Z" fill="currentColor"/>'
     },
+    'clock-overdue': {
+      color: '#F43F5E',
+      svg: '<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2ZM12 6.5C11.45 6.5 11 6.95 11 7.5V12.25C11 12.6 11.18 12.92 11.47 13.1L14.97 15.2C15.44 15.48 16.06 15.33 16.34 14.86C16.62 14.39 16.47 13.77 16 13.49L13 11.69V7.5C13 6.95 12.55 6.5 12 6.5Z" fill="currentColor"/>'
+    },
     'hash': {
       color: '#60A5FA',
       svg: '<path d="M4 9H20M4 15H20M10 3L8 21M16 3L14 21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
@@ -297,16 +301,15 @@
   // Map every Fixed Filter ID directly to its semantic icon in the reference screenshot
   const FILTER_ID_ICON_MAP = {
     'all': 'bolt',
-    'my_demands': 'user-check',
+    'my_tickets': 'user-check',
     'queued': 'inbox',
     'in_progress': 'rocket',
+    'paused': 'pause',
     'waiting_n2': 'hourglass',
     'review': 'search-arrow',
+    'overdue': 'clock-overdue',
     'completed': 'check-circle',
     'completed_today': 'calendar-today',
-    'completed_documentar': 'book',
-    'errors_urgent': 'warning',
-    'due_critical': 'flame',
     'favorites': 'star',
     'ignored': 'ban'
   };

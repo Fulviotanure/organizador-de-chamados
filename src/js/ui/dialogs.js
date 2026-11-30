@@ -265,7 +265,7 @@ function setupAppDialogHandlers() {
   setupWhatsNewHandlers();
 }
 
-const WHATS_NEW_CURRENT_VERSION = '1.0.66';
+const WHATS_NEW_CURRENT_VERSION = '1.0.67';
 let hasShownWhatsNewInSession = false;
 let cachedWhatsNewVersion = null;
 let whatsNewHandlersBound = false;
@@ -591,6 +591,12 @@ async function recognizeCurrentUser(forceApi = false) {
         if (apiUser) {
           user = apiUser;
           await window.appStore.saveCurrentUser(apiUser);
+          if (typeof window.renderFixedFiltersList === 'function') {
+            window.renderFixedFiltersList();
+          }
+          if (window.appStore.activeFilterId === 'my_tickets' && typeof window.renderDemands === 'function') {
+            window.renderDemands();
+          }
         }
       } catch (err) {
         console.warn('Erro ao reconhecer usuário na API:', err);
