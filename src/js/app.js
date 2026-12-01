@@ -312,6 +312,16 @@ function setupEventListeners() {
       window.appStore.searchQuery = '';
       syncSearchAdornments();
       renderDemands();
+    } else if (e.key === 'Enter' && searchInput.value.trim()) {
+      const results = window.appStore.getFilteredDemands();
+      if (results.length === 1) {
+        e.preventDefault();
+        if (window.appTabs && typeof window.appTabs.openTicketTab === 'function') {
+          window.appTabs.openTicketTab(results[0]);
+        } else if (typeof openDemandDrawer === 'function') {
+          openDemandDrawer(results[0]);
+        }
+      }
     }
   });
 
@@ -1152,9 +1162,20 @@ function setupEventListeners() {
     if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'f' || e.key.toLowerCase() === 'k')) {
       e.preventDefault();
       if (window.appTabs?.activeTabId === 'dashboard') {
-        document.getElementById('dashSearchInput')?.focus();
+        const dashInput = document.getElementById('dashSearchInput');
+        if (dashInput) {
+          dashInput.focus();
+          dashInput.select?.();
+        }
       } else {
-        document.getElementById('inputSearch')?.focus();
+        if (window.appTabs && window.appTabs.activeTabId !== 'demands-list') {
+          window.appTabs.switchToTab('demands-list');
+        }
+        const searchEl = document.getElementById('inputSearch');
+        if (searchEl) {
+          searchEl.focus();
+          searchEl.select?.();
+        }
       }
     }
     // Ctrl+R -> sync

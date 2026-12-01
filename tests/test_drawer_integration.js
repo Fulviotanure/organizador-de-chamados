@@ -1620,6 +1620,129 @@ console.log('Integration Test 38: Full developer list unlocked for all ticket ty
   }
 }
 
+// Test 39: Precise Ctrl+K search engine (accents, multi-term AND, prefixes, ranking, reviewer/label/product, cross-filter count)
+console.log('Integration Test 39: Precise Ctrl+K search engine & relevance ranking');
+{
+  const storeJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'store.js'), 'utf8');
+  const ctx = { console, window: {} };
+  vm.createContext(ctx);
+  vm.runInContext(storeJs, ctx);
+
+  const store = ctx.window.appStore;
+  store.fixedFilters = store.getDefaultFixedFilters();
+  store.activeFilterId = 'all';
+  store.demands = [
+    {
+      id: 's-1', number: 4502, movideskTicketId: '914582',
+      title: 'Ajuste layout Bradesco remessa',
+      clientDatabase: 'db_bradesco_sul',
+      status: 'in_progress',
+      assignedTo: { id: 'd1', name: 'Cairo Felipe' },
+      reviewer: { id: 'r1', name: 'Fúlvio Tanure' },
+      ticketType: { name: 'Erro' },
+      product: { name: 'Conciliador' },
+      layout: { code: 1200, name: 'Bradesco CNAB 240' },
+      labels: [{ label: { name: 'Urgente' } }]
+    },
+    {
+      id: 's-2', number: 450, movideskTicketId: '880001',
+      title: 'Migração banco contábil ficha cliente',
+      clientDatabase: 'db_migracao_01',
+      status: 'queued',
+      assignedTo: { id: 'd2', name: 'Helter Simões' },
+      reviewer: { id: 'r2', name: 'Guilherme' },
+      ticketType: { name: 'Migração' },
+      product: { name: 'Conciliador Web' },
+      layout: { code: 777, name: 'Layout Padrão' },
+      labels: [{ label: { name: 'DOCUMENTAR' } }]
+    },
+    {
+      id: 's-3', number: 1450, movideskTicketId: '777111',
+      title: 'Inclusão arquivo Itaú',
+      clientDatabase: 'db_itau_sp',
+      status: 'done',
+      assignedTo: { id: 'd3', name: 'Lucas' },
+      reviewer: { id: 'r1', name: 'Fúlvio Tanure' },
+      ticketType: { name: 'Inclusao' },
+      product: { name: 'Importer' },
+      layout: { code: 450, name: 'Itau CNAB 400' },
+      labels: []
+    },
+    {
+      id: 's-4', number: 5100, movideskTicketId: '654321',
+      title: 'Erro importação Santander',
+      clientDatabase: 'db_santander',
+      status: 'queued',
+      assignedTo: { id: 'd3', name: 'Lucas' },
+      reviewer: { id: 'r3', name: 'Matheus' },
+      ticketType: { name: 'Erro' },
+      product: { name: 'Conciliador' },
+      layout: { code: 900, name: 'Santander' },
+      labels: []
+    }
+  ];
+
+  // 1. Accent-insensitive search
+  store.searchQuery = 'migracao';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [450]);
+  store.searchQuery = 'simoes';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [450]);
+  store.searchQuery = 'fulvio';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)).sort((a, b) => a - b), [1450, 4502]);
+
+  // 2. Multi-term AND semantics
+  store.searchQuery = 'cairo bradesco';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [4502]);
+  store.searchQuery = 'lucas erro';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [5100]);
+
+  // 3. Explicit prefixes (#number and l.layout)
+  store.searchQuery = '#450';
+  assert.deepStrictEqual(
+    Array.from(store.getFilteredDemands().map(t => t.number)),
+    [450, 4502],
+    '#450 must rank exact #450 first, include prefix #4502, and exclude layout/substring 1450'
+  );
+  store.searchQuery = 'l.450';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [1450]);
+
+  // 4. Relevance ranking: exact #450 first, exact layout 450 before prefix #4502, substring #1450 last
+  store.searchQuery = '450';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [450, 1450, 4502]);
+
+  // 5. Short 2-digit number matches number/layout prefixes (#4502, #450, L.450), and must NOT match middle of long Movidesk ID (914582)
+  store.searchQuery = '45';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [4502, 450, 1450]);
+  store.searchQuery = '58';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), []);
+
+  // 6. Labels, product, and 1-letter word-start precision
+  store.searchQuery = 'documentar';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [450]);
+  store.searchQuery = 'importer';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), [1450]);
+  store.searchQuery = 'u';
+  assert.deepStrictEqual(
+    Array.from(store.getFilteredDemands().map(t => t.number)),
+    [4502],
+    '1-letter query "u" must match word start (Urgente) and not mid-word (Lucas/Inclusao)'
+  );
+  store.searchQuery = 'h';
+  assert.deepStrictEqual(
+    Array.from(store.getFilteredDemands().map(t => t.number)),
+    [450],
+    '1-letter query "h" must match word start (Helter) and not mid-word (Matheus)'
+  );
+  store.searchQuery = 'z';
+  assert.deepStrictEqual(Array.from(store.getFilteredDemands().map(t => t.number)), []);
+
+  // 7. Cross-filter count helper when active filter yields 0 results
+  store.activeFilterId = 'paused';
+  store.searchQuery = 'santander';
+  assert.strictEqual(store.getFilteredDemands().length, 0);
+  assert.strictEqual(store.countSearchMatchesInAllDemands(store.searchQuery), 1);
+}
+
 console.log('\n✅ All drawer integration tests passed successfully!');
 })().catch(err => {
   console.error('Fatal test error:', err);

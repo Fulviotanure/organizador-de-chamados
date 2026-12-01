@@ -1400,11 +1400,261 @@ class AppStore {
     return true;
   }
 
+  _normalizeSearchText(val) {
+    return String(val || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  _escapeSearchRegex(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  _getSearchableStatusLabel(status) {
+    const s = this._normalizeSearchText(status);
+    if (!s) return 'na fila';
+    if (['done', 'closed', 'finished', 'completed', 'concluido', 'finalizado'].includes(s)) return 'concluido';
+    if (s === 'review' || s === 'waiting_review' || s.includes('review') || s.includes('revis')) return 'em revisao';
+    if (s === 'in_progress' || s === 'progress' || s.includes('progres')) return 'em progresso';
+    if (s === 'paused' || s.includes('paus')) return 'pausado';
+    if (s.includes('waiting') || s.includes('requester') || s.includes('creator')) return 'aguardando n2';
+    if (s.includes('triage')) return 'triagem';
+    return 'na fila';
+  }
+
+  _parseSearchQuery(rawQuery) {
+    const raw = String(rawQuery || '').trim();
+    if (!raw) {
+      return { raw: '', normalizedFull: '', tokens: [] };
+    }
+
+    const tokens = [];
+    const tokenRegex = /"([^"]+)"|(\S+)/g;
+    let match;
+    while ((match = tokenRegex.exec(raw)) !== null) {
+      if (match[1] !== undefined) {
+        const phrase = this._normalizeSearchText(match[1]);
+        if (phrase) {
+          tokens.push({ kind: 'text', val: phrase, exactPhrase: true });
+        }
+        continue;
+      }
+
+      const part = this._normalizeSearchText(match[2]);
+      if (!part) continue;
+
+      const hashMatch = part.match(/^#(\d+)$/);
+      if (hashMatch) {
+        tokens.push({ kind: 'hashNumber', digits: hashMatch[1] });
+        continue;
+      }
+
+      const layoutMatch = part.match(/^(?:l\.?|layout:)(\d+)$/);
+      if (layoutMatch) {
+        tokens.push({ kind: 'layoutCode', digits: layoutMatch[1] });
+        continue;
+      }
+
+      const moviMatch = part.match(/^(?:movi|m):(\d+)$/);
+      if (moviMatch) {
+        tokens.push({ kind: 'movidesk', digits: moviMatch[1] });
+        continue;
+      }
+
+      if (/^\d+$/.test(part)) {
+        tokens.push({ kind: 'number', val: part });
+        continue;
+      }
+
+      tokens.push({ kind: 'text', val: part, exactPhrase: false });
+    }
+
+    const normalizedFull = this._normalizeSearchText(raw.replace(/"/g, ' '));
+    return { raw, normalizedFull, tokens };
+  }
+
+  scoreDemandSearchMatch(ticket, parsedQuery) {
+    if (!ticket) return 0;
+    const parsed = typeof parsedQuery === 'string' ? this._parseSearchQuery(parsedQuery) : parsedQuery;
+    if (!parsed || !Array.isArray(parsed.tokens) || parsed.tokens.length === 0) return 1;
+
+    const numStr = this._normalizeSearchText(ticket.number != null ? String(ticket.number) : '');
+    const moviStr = this._normalizeSearchText(ticket.movideskTicketId != null ? String(ticket.movideskTicketId) : '');
+    const layoutRaw = ticket.layout?.code != null
+      ? ticket.layout.code
+      : (typeof ticket.layout === 'number' || typeof ticket.layout === 'string' ? ticket.layout : '');
+    const layoutCodeStr = this._normalizeSearchText(layoutRaw);
+    const layoutNameStr = this._normalizeSearchText(ticket.layout?.name || '');
+    const titleStr = this._normalizeSearchText(ticket.title || '');
+    const dbStr = this._normalizeSearchText(ticket.clientDatabase || '');
+    const devStr = this._normalizeSearchText(ticket.assignedTo?.name || '');
+    const revRaw = ticket.reviewer?.name || ticket.reviewerName || (typeof ticket.reviewer === 'string' ? ticket.reviewer : '');
+    const revStr = this._normalizeSearchText(revRaw);
+    const typeStr = this._normalizeSearchText(ticket.ticketType?.name || '');
+    const productStr = this._normalizeSearchText(ticket.product?.name || ticket.productName || '');
+    const requesterStr = this._normalizeSearchText(ticket.requestedBy?.name || '');
+    const statusStr = this._getSearchableStatusLabel(ticket.status);
+    const labelNames = Array.isArray(ticket.labels)
+      ? ticket.labels.map(item => {
+          const l = item && (item.label || item);
+          return this._normalizeSearchText(typeof l === 'object' ? (l?.name || '') : l);
+        }).filter(Boolean)
+      : [];
+
+    const matchesWordStart = (fieldText, term) => {
+      if (!fieldText || !term) return false;
+      const re = new RegExp(`(?:^|[\\s_\\-./(),:;]+)${this._escapeSearchRegex(term)}`);
+      return re.test(fieldText);
+    };
+
+    const scoreTextToken = (val, exactPhrase) => {
+      if (exactPhrase) {
+        if (titleStr.includes(val)) return 600;
+        if (dbStr.includes(val)) return 520;
+        if (devStr.includes(val) || revStr.includes(val) || layoutNameStr.includes(val) || labelNames.some(l => l.includes(val))) return 450;
+        if (typeStr.includes(val) || productStr.includes(val) || requesterStr.includes(val) || statusStr.includes(val)) return 350;
+        return 0;
+      }
+
+      if (
+        titleStr === val ||
+        dbStr === val ||
+        devStr === val ||
+        revStr === val ||
+        layoutNameStr === val ||
+        typeStr === val ||
+        productStr === val ||
+        requesterStr === val ||
+        statusStr === val ||
+        labelNames.some(l => l === val)
+      ) {
+        return 500;
+      }
+
+      let best = 0;
+      if (matchesWordStart(titleStr, val)) best = Math.max(best, 340);
+      if (matchesWordStart(dbStr, val)) best = Math.max(best, 310);
+      if (matchesWordStart(devStr, val)) best = Math.max(best, 290);
+      if (matchesWordStart(revStr, val)) best = Math.max(best, 260);
+      if (matchesWordStart(layoutNameStr, val)) best = Math.max(best, 250);
+      if (labelNames.some(l => matchesWordStart(l, val))) best = Math.max(best, 240);
+      if (matchesWordStart(typeStr, val) || matchesWordStart(productStr, val)) best = Math.max(best, 220);
+      if (matchesWordStart(requesterStr, val) || matchesWordStart(statusStr, val)) best = Math.max(best, 180);
+      if (best > 0) return best;
+
+      if (val.length >= 2) {
+        if (titleStr.includes(val)) return 140;
+        if (dbStr.includes(val)) return 130;
+        if (devStr.includes(val) || revStr.includes(val)) return 110;
+        if (
+          layoutNameStr.includes(val) ||
+          labelNames.some(l => l.includes(val)) ||
+          typeStr.includes(val) ||
+          productStr.includes(val) ||
+          requesterStr.includes(val) ||
+          statusStr.includes(val) ||
+          layoutCodeStr.includes(val) ||
+          numStr.includes(val) ||
+          moviStr.includes(val)
+        ) {
+          return 90;
+        }
+      }
+
+      return 0;
+    };
+
+    const scoreToken = (tok) => {
+      if (tok.kind === 'hashNumber') {
+        const d = tok.digits;
+        if (numStr && numStr === d) return 1200;
+        if (moviStr && moviStr === d) return 1100;
+        if (numStr && numStr.startsWith(d)) return 700;
+        if (moviStr && moviStr.startsWith(d)) return 650;
+        return 0;
+      }
+
+      if (tok.kind === 'layoutCode') {
+        const d = tok.digits;
+        if (layoutCodeStr && layoutCodeStr === d) return 1200;
+        if (layoutCodeStr && layoutCodeStr.startsWith(d)) return 700;
+        return 0;
+      }
+
+      if (tok.kind === 'movidesk') {
+        const d = tok.digits;
+        if (moviStr && moviStr === d) return 1200;
+        if (moviStr && moviStr.startsWith(d)) return 700;
+        return 0;
+      }
+
+      if (tok.kind === 'number') {
+        const d = tok.val;
+        if (numStr && numStr === d) return 1000;
+        if (moviStr && moviStr === d) return 950;
+        if (layoutCodeStr && layoutCodeStr === d) return 900;
+        if (numStr && numStr.startsWith(d)) return 550;
+        if (moviStr && moviStr.startsWith(d)) return 500;
+        if (layoutCodeStr && layoutCodeStr.startsWith(d)) return 480;
+
+        const isolatedNumRe = new RegExp(`(?:^|[^\\d])${this._escapeSearchRegex(d)}(?:[^\\d]|$)`);
+        if (isolatedNumRe.test(titleStr) || isolatedNumRe.test(dbStr)) return 320;
+
+        if (d.length >= 3) {
+          if (
+            numStr.includes(d) ||
+            moviStr.includes(d) ||
+            layoutCodeStr.includes(d) ||
+            titleStr.includes(d) ||
+            dbStr.includes(d)
+          ) {
+            return 120;
+          }
+        }
+        return 0;
+      }
+
+      return scoreTextToken(tok.val, tok.exactPhrase);
+    };
+
+    let totalScore = 0;
+    for (const tok of parsed.tokens) {
+      const s = scoreToken(tok);
+      if (s <= 0) return 0;
+      totalScore += s;
+    }
+
+    if (parsed.tokens.length >= 2 && parsed.normalizedFull) {
+      if (titleStr.includes(parsed.normalizedFull) || dbStr.includes(parsed.normalizedFull)) {
+        totalScore += 250;
+      }
+    }
+
+    return totalScore;
+  }
+
+  countSearchMatchesInAllDemands(rawQuery) {
+    const parsed = this._parseSearchQuery(rawQuery);
+    if (!parsed.tokens.length) return 0;
+    let count = 0;
+    for (let i = 0; i < (this.demands || []).length; i++) {
+      const t = this.demands[i];
+      if (!t || this.isIgnored(t.id)) continue;
+      if (this.scoreDemandSearchMatch(t, parsed) > 0) count++;
+    }
+    return count;
+  }
+
   // Filtering Engine
   getFilteredDemands() {
     const activePreset = this.fixedFilters.find(f => f.id === this.activeFilterId) || this.fixedFilters[0];
     const criteria = activePreset ? activePreset.criteria : {};
-    const query = this.searchQuery.trim().toLowerCase();
+    const parsedQuery = this._parseSearchQuery(this.searchQuery);
+    const hasSearch = parsedQuery.tokens.length > 0;
+    const searchScores = hasSearch ? new Map() : null;
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);
     const tomorrow = new Date(now);
@@ -1428,25 +1678,11 @@ class AppStore {
         }
       }
 
-      // Text search across number, title, movidesk, database, developer, layout
-      if (query) {
-        const numStr = String(ticket.number || '');
-        const moviStr = String(ticket.movideskTicketId || '');
-        const layoutCode = ticket.layout?.code || (typeof ticket.layout === 'number' || typeof ticket.layout === 'string' ? ticket.layout : '');
-        const layoutStr = String(layoutCode || '');
-        const titleStr = (ticket.title || '').toLowerCase();
-        const dbStr = (ticket.clientDatabase || '').toLowerCase();
-        const devStr = (ticket.assignedTo?.name || '').toLowerCase();
-        const typeStr = (ticket.ticketType?.name || '').toLowerCase();
-
-        const matches = numStr.includes(query) ||
-                        moviStr.includes(query) ||
-                        layoutStr.includes(query) ||
-                        titleStr.includes(query) ||
-                        dbStr.includes(query) ||
-                        devStr.includes(query) ||
-                        typeStr.includes(query);
-        if (!matches) return false;
+      // Precise multi-term & ranked text search
+      if (hasSearch) {
+        const score = this.scoreDemandSearchMatch(ticket, parsedQuery);
+        if (score <= 0) return false;
+        searchScores.set(ticket.id, score);
       }
 
       // 9. Quick Dropdown Filters (supports multi-selection arrays or legacy strings)
@@ -1568,6 +1804,10 @@ class AppStore {
       : this.sortBy;
 
     return filtered.sort((a, b) => {
+      if (hasSearch) {
+        const scoreDiff = (searchScores.get(b.id) || 0) - (searchScores.get(a.id) || 0);
+        if (scoreDiff !== 0) return scoreDiff;
+      }
       if (effectiveSortBy === 'deliveryDueDate_asc') {
         const dueA = a.deliveryDueDate || a.clientDueDate;
         const dueB = b.deliveryDueDate || b.clientDueDate;
@@ -1841,7 +2081,8 @@ class AppStore {
     const devFilter = (filters.developer && filters.developer !== 'all') ? String(filters.developer).toLowerCase().trim() : '';
     const prodFilter = (filters.product && filters.product !== 'all') ? String(filters.product).toLowerCase().trim() : '';
     const typeFilter = (filters.type && filters.type !== 'all') ? String(filters.type).toLowerCase().trim() : '';
-    const searchFilter = filters.search ? String(filters.search).toLowerCase().trim() : '';
+    const searchFilter = filters.search ? String(filters.search).trim() : '';
+    const parsedDashSearch = searchFilter ? this._parseSearchQuery(searchFilter) : null;
 
     let ignoredCount = 0;
     let minNumber = null;
@@ -1860,19 +2101,8 @@ class AppStore {
       const typeName = String(t.ticketType?.name || 'Outro').trim();
       if (typeFilter && typeName.toLowerCase() !== typeFilter) return false;
 
-      if (searchFilter) {
-        const numStr = String(t.number || '');
-        const titleStr = String(t.title || '').toLowerCase();
-        const dbStr = String(t.clientDatabase || '').toLowerCase();
-        const revStr = String(t.reviewer?.name || t.reviewerName || '').toLowerCase();
-        const layoutCode = String(t.layout?.code || t.layoutCode || '').toLowerCase();
-        const matches = numStr.includes(searchFilter) ||
-                        titleStr.includes(searchFilter) ||
-                        devName.toLowerCase().includes(searchFilter) ||
-                        dbStr.includes(searchFilter) ||
-                        revStr.includes(searchFilter) ||
-                        layoutCode.includes(searchFilter);
-        if (!matches) return false;
+      if (parsedDashSearch && parsedDashSearch.tokens.length > 0) {
+        if (this.scoreDemandSearchMatch(t, parsedDashSearch) <= 0) return false;
       }
 
       const isIgn = this.isIgnored(t.id);

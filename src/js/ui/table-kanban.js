@@ -529,13 +529,39 @@ function renderTableView(demands) {
   currentTableRenderedCount = 0;
 
   if (demands.length === 0) {
+    const hasSearch = Boolean(window.appStore?.searchQuery && window.appStore.searchQuery.trim());
+    const activeFilterId = window.appStore?.activeFilterId || 'all';
+    const allMatchCount = (hasSearch && activeFilterId !== 'all' && typeof window.appStore.countSearchMatchesInAllDemands === 'function')
+      ? window.appStore.countSearchMatchesInAllDemands(window.appStore.searchQuery)
+      : 0;
+
     tbody.innerHTML = `
       <tr>
         <td colspan="12" style="text-align: center; padding: 40px; color: var(--text-muted);">
-          Nenhuma demanda encontrada com os critérios e filtros atuais.
+          <div>Nenhuma demanda encontrada com os critérios e filtros atuais.</div>
+          ${allMatchCount > 0 ? `
+            <div style="margin-top: 12px;">
+              <span style="font-size: 12px; color: var(--text-secondary);">Encontrado(s) <strong>${allMatchCount}</strong> resultado(s) em <strong>Todas as Demandas</strong>.</span>
+              <button type="button" class="btn-secondary" id="btnSearchInAllDemands" style="margin-left: 10px; height: 28px; font-size: 12px;">
+                Buscar em Todas as Demandas
+              </button>
+            </div>
+          ` : ''}
         </td>
       </tr>
     `;
+
+    if (allMatchCount > 0) {
+      document.getElementById('btnSearchInAllDemands')?.addEventListener('click', async () => {
+        if (typeof window.appStore.setActiveFilterId === 'function') {
+          await window.appStore.setActiveFilterId('all');
+        } else {
+          window.appStore.activeFilterId = 'all';
+        }
+        renderFixedFiltersList();
+        renderDemands();
+      });
+    }
     return;
   }
 
