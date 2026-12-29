@@ -52,6 +52,7 @@ async function initApplication() {
     updateUserProfileUI();
     renderFixedFiltersList();
     populateDeveloperSelects();
+    updateAllFilterDropdownsUI();
 
     // Render cached demands immediately for instant UI
     if (window.appStore.demands && window.appStore.demands.length > 0) {
@@ -138,6 +139,7 @@ async function doLogin(email, password, remember = true) {
     updateUserProfileUI();
     renderFixedFiltersList();
     populateDeveloperSelects();
+    updateAllFilterDropdownsUI();
     await syncDemands();
     if (typeof checkAndShowWhatsNewModal === 'function') {
       checkAndShowWhatsNewModal();
@@ -385,12 +387,14 @@ function setupEventListeners() {
     window.appStore.quickFilters = {
       status: [],
       type: [],
+      product: [],
       assignedTo: [],
       reviewer: [],
       database: '',
       date: [],
       label: []
     };
+    window.appStore._reviewAutoProductFilter = false;
     window.appStore.searchQuery = '';
     if (typeof window.appStore.setActiveFilterId === 'function') {
       await window.appStore.setActiveFilterId('all');
@@ -419,12 +423,15 @@ function setupEventListeners() {
 
     const sArr = window.appStore._normalizeFilterArray(window.appStore.quickFilters.status);
     const tArr = window.appStore._normalizeFilterArray(window.appStore.quickFilters.type);
+    const pArr = window.appStore._normalizeFilterArray(window.appStore.quickFilters.product);
     const dArr = window.appStore._normalizeFilterArray(window.appStore.quickFilters.assignedTo);
     const rArr = window.appStore._normalizeFilterArray(window.appStore.quickFilters.reviewer);
     const lArr = window.appStore._normalizeFilterArray(window.appStore.quickFilters.label);
 
     if (sArr.length > 0) document.getElementById('modalFilterStatus').value = sArr[0];
     if (tArr.length > 0) document.getElementById('modalFilterType').value = tArr[0];
+    const modalProdEl = document.getElementById('modalFilterProduct');
+    if (pArr.length > 0 && modalProdEl) modalProdEl.value = pArr[0];
     if (dArr.length > 0) document.getElementById('modalFilterDev').value = dArr[0];
     if (rArr.length > 0) document.getElementById('modalFilterReviewer').value = rArr[0];
     if (lArr.length > 0) document.getElementById('modalFilterLabel').value = lArr[0];

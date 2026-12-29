@@ -15,12 +15,14 @@ class AppStore {
     this.quickFilters = {
       status: [],
       type: [],
+      product: [],
       assignedTo: [],
       reviewer: [],
       database: '',
       date: [],
       label: []
     };
+    this._reviewAutoProductFilter = false;
 
     // Sorting state: 'deliveryDueDate_asc' | 'deliveryDueDate_desc' | 'createdAt_desc' | 'createdAt_asc' | 'number_desc' | 'number_asc'
     this.sortBy = this.activeFilterId === 'all' ? 'number_desc' : 'deliveryDueDate_asc';
@@ -430,6 +432,10 @@ class AppStore {
         if (this.activeFilterId === 'all') {
           this.sortBy = 'number_desc';
         }
+        if (this.activeFilterId === 'review') {
+          this.quickFilters.product = [this.getDefaultReviewProductName()];
+          this._reviewAutoProductFilter = true;
+        }
       } catch (err) {
         console.warn('Storage init fallback to defaults:', err);
         this.fixedFilters = this.getDefaultFixedFilters();
@@ -461,6 +467,10 @@ class AppStore {
       if (this.activeFilterId === 'all') {
         this.sortBy = 'number_desc';
       }
+      if (this.activeFilterId === 'review') {
+        this.quickFilters.product = [this.getDefaultReviewProductName()];
+        this._reviewAutoProductFilter = true;
+      }
     }
   }
 
@@ -472,6 +482,16 @@ class AppStore {
     if (filterId !== 'overdue') {
       this.activeOverdueDev = null;
       this.overdueExpanded = false;
+    }
+
+    // Em Revisão: aplica por padrão o produto "Conciliador" (sem Web e sem Reconcilia)
+    // mantendo o filtro selecionável para que o usuário possa ver os outros produtos quando quiser
+    if (filterId === 'review' && prevFilterId !== 'review') {
+      this.quickFilters.product = [this.getDefaultReviewProductName()];
+      this._reviewAutoProductFilter = true;
+    } else if (prevFilterId === 'review' && filterId !== 'review' && this._reviewAutoProductFilter) {
+      this.quickFilters.product = [];
+      this._reviewAutoProductFilter = false;
     }
 
     // Na aba "Todos", organizar por padrão o maior chamado no topo (número decrescente)
@@ -886,7 +906,63 @@ class AppStore {
   setProducts(prods) {
     if (Array.isArray(prods) && prods.length > 0) {
       this.products = prods;
+      if (this.activeFilterId === 'review' && this._reviewAutoProductFilter) {
+        this.quickFilters.product = [this.getDefaultReviewProductName()];
+      }
     }
+  }
+
+  getDefaultReviewProductName() {
+    const prods = this.getProducts() || [];
+    const exact = prods.find(p => this._normalizeSearchText(p?.name || '') === 'conciliador');
+    if (exact && exact.name) return String(exact.name).trim();
+    const nonWebConciliador = prods.find(p => {
+      const n = this._normalizeSearchText(p?.name || '');
+      return n.includes('conciliador') && !n.includes('web') && !n.includes('reconcilia');
+    });
+    return (nonWebConciliador && nonWebConciliador.name) ? String(nonWebConciliador.name).trim() : 'Conciliador';
+  }
+
+  getTicketProductName(ticket) {
+    if (!ticket) return '';
+    const rawName = (typeof ticket.product === 'string' ? ticket.product : ticket.product?.name) ||
+                    ticket.productName ||
+                    ticket.product_name ||
+                    (typeof ticket.layout?.product === 'string' ? ticket.layout.product : ticket.layout?.product?.name) ||
+                    '';
+    const trimmedName = String(rawName || '').trim();
+    if (trimmedName) return trimmedName;
+
+    const rawId = ticket.productId || ticket.product_id || ticket.product?.id || ticket.layout?.productId || ticket.layout?.product_id || null;
+    if (rawId) {
+      const prods = this.getProducts() || [];
+      const matched = prods.find(p => String(p.id) === String(rawId));
+      if (matched && matched.name) return String(matched.name).trim();
+    }
+    return '';
+  }
+
+  ticketMatchesProduct(ticket, productFilterVal) {
+    if (!ticket || !productFilterVal) return false;
+    const prodName = this.getTicketProductName(ticket);
+    if (productFilterVal === '__NONE__' || productFilterVal === 'none') {
+      return !prodName;
+    }
+
+    const normFilter = this._normalizeSearchText(productFilterVal);
+    if (!normFilter) return false;
+
+    const normTicketProd = this._normalizeSearchText(prodName);
+    if (normTicketProd && normTicketProd === normFilter) {
+      return true;
+    }
+
+    const rawId = ticket.productId || ticket.product_id || ticket.product?.id || ticket.layout?.productId || ticket.layout?.product_id || null;
+    if (rawId && String(rawId) === String(productFilterVal)) {
+      return true;
+    }
+
+    return false;
   }
 
   getDevelopersForType(typeIdOrName, productIdOrName) {
@@ -1281,6 +1357,15 @@ class AppStore {
       const matchesType = criteria.type.some(t => typeName.includes(t.toLowerCase())) ||
                           (criteria.isUrgent && isUrgentTitle);
       if (!matchesType) return false;
+    }
+
+    // 5b. Fixed Filter: Product criteria
+    if (criteria.product) {
+      if (!this.ticketMatchesProduct(ticket, criteria.product)) return false;
+    }
+    if (criteria.products && Array.isArray(criteria.products) && criteria.products.length > 0) {
+      const matchesProd = criteria.products.some(p => this.ticketMatchesProduct(ticket, p));
+      if (!matchesProd) return false;
     }
 
     // 6. Fixed Filter: Developer criteria
@@ -1724,6 +1809,12 @@ class AppStore {
         if (!matchesType) return false;
       }
 
+      const selProducts = this._normalizeFilterArray(this.quickFilters.product);
+      if (selProducts.length > 0) {
+        const matchesProduct = selProducts.some(prod => this.ticketMatchesProduct(ticket, prod));
+        if (!matchesProduct) return false;
+      }
+
       const selDevs = this._normalizeFilterArray(this.quickFilters.assignedTo);
       if (selDevs.length > 0) {
         const devName = ticket.assignedTo?.name ? ticket.assignedTo.name.trim() : '';
@@ -1843,6 +1934,22 @@ class AppStore {
 
   // Count items for any given fixed filter
   countForFilter(filter) {
+    const criteria = filter.criteria || {};
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+    const applyDefaultReviewProduct = (filter.id === 'review' && !criteria.product && (!criteria.products || criteria.products.length === 0));
+    const defaultReviewProd = applyDefaultReviewProduct ? this.getDefaultReviewProductName() : null;
+    let count = 0;
+    for (let i = 0; i < this.demands.length; i++) {
+      const ticket = this.demands[i];
+      if (!this.matchesFixedCriteria(ticket, criteria, now, todayStr)) continue;
+      if (applyDefaultReviewProduct && !this.ticketMatchesProduct(ticket, defaultReviewProd)) continue;
+      count++;
+    }
+    return count;
+  }
+
+  countForFilterAllProducts(filter) {
     const criteria = filter.criteria || {};
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);

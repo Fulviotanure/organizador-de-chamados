@@ -821,8 +821,8 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
   const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'app.js'), 'utf8');
   const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
-  assert.strictEqual(pkgJson.version, '1.0.68', 'package.json version must be 1.0.68');
-  assert.ok(indexHtml.includes('Versão v1.0.68'), 'index.html must show Versão v1.0.68');
+  assert.strictEqual(pkgJson.version, '1.0.69', 'package.json version must be 1.0.69');
+  assert.ok(indexHtml.includes('Versão v1.0.69'), 'index.html must show Versão v1.0.69');
   assert.ok(indexHtml.includes('id="whatsNewModalOverlay"'), 'index.html must include whatsNewModalOverlay');
   assert.ok(indexHtml.includes('Marcação Laranja de Atrasos no Calendário de Entrega'), 'What\'s New modal must highlight overdue orange calendar feature');
   assert.ok(indexHtml.includes('Nova Aba de Dashboard'), 'What\'s New modal must highlight new Dashboard tab');
@@ -868,7 +868,7 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
       window: {
         appStore: { lastSeenWhatsNewVersion: persistedDiskStorage.get('lastSeenWhatsNewVersion') || null },
         electronAPI: {
-          getAppVersion: async () => '1.0.68',
+          getAppVersion: async () => '1.0.69',
           loadStorage: async (k, def) => persistedDiskStorage.has(k) ? persistedDiskStorage.get(k) : def,
           saveStorage: async (k, v) => { persistedDiskStorage.set(k, v); return { success: true }; }
         }
@@ -886,9 +886,9 @@ console.log('Integration Test 34: Post-update What\'s New modal single-display p
   const opened1 = await launch1.ctx.checkAndShowWhatsNewModal();
   assert.strictEqual(opened1, true, 'Modal must open on first launch after update');
   assert.strictEqual(launch1.getDlgEl('whatsNewModalOverlay').style.display, 'flex', 'Modal overlay must be visible');
-  assert.strictEqual(launch1.getDlgEl('whatsNewVersionBadge').textContent, 'v1.0.68', 'Badge must show v1.0.68');
-  assert.strictEqual(persistedDiskStorage.get('lastSeenWhatsNewVersion'), '1.0.68', 'Version must be persisted on disk');
-  assert.strictEqual(persistedLocalStorage.get('cc_lastSeenWhatsNewVersion'), '1.0.68', 'Version must be persisted in localStorage');
+  assert.strictEqual(launch1.getDlgEl('whatsNewVersionBadge').textContent, 'v1.0.69', 'Badge must show v1.0.69');
+  assert.strictEqual(persistedDiskStorage.get('lastSeenWhatsNewVersion'), '1.0.69', 'Version must be persisted on disk');
+  assert.strictEqual(persistedLocalStorage.get('cc_lastSeenWhatsNewVersion'), '1.0.69', 'Version must be persisted in localStorage');
 
   // Close modal via confirm button
   await launch1.getDlgEl('btnConfirmWhatsNewModal').click();
@@ -1741,6 +1741,82 @@ console.log('Integration Test 39: Precise Ctrl+K search engine & relevance ranki
   store.searchQuery = 'santander';
   assert.strictEqual(store.getFilteredDemands().length, 0);
   assert.strictEqual(store.countSearchMatchesInAllDemands(store.searchQuery), 1);
+}
+
+// Test 40: Product quick filter & default Conciliador (excluding Web and Reconcilia) in Em Revisão
+console.log('Integration Test 40: Product filter & Em Revisão defaults to Conciliador only');
+{
+  const storeJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'store.js'), 'utf8');
+  const ctx = {
+    console,
+    Date,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    JSON,
+    RegExp,
+    document: { getElementById: () => null },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    window: {
+      conciliadorAPI: { setToken: () => {}, setUser: () => {} }
+    }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(storeJs, ctx);
+
+  const store = ctx.window.appStore;
+  await store.init();
+  store.demands = [
+    { id: 'rev-1', number: 6001, title: 'Revisão Conciliador', status: 'review', product: { id: 'd92c628c-c68f-48f5-8998-bf2c872a4cc8', name: 'Conciliador' } },
+    { id: 'rev-2', number: 6002, title: 'Revisão Conciliador Web', status: 'review', product: { id: 'ca2c4211-9998-4017-9680-bba2d9c776af', name: 'Conciliador Web' } },
+    { id: 'rev-3', number: 6003, title: 'Revisão Reconcilia', status: 'review', product: { id: '9ecebc45-9987-4cee-a93e-9d263d23b1b0', name: 'Reconcilia' } },
+    { id: 'rev-4', number: 6004, title: 'Revisão Importer', status: 'review', product: { id: 'cea868f6-7f09-4505-a7c8-ff4ff579fb09', name: 'Importer' } },
+    { id: 'rev-5', number: 6005, title: 'Revisão Conciliador por ID', status: 'waiting_review', productId: 'd92c628c-c68f-48f5-8998-bf2c872a4cc8' },
+    { id: 'q-1', number: 6006, title: 'Fila Reconcilia', status: 'queued', product: { name: 'Reconcilia' } }
+  ];
+
+  // Entering Em Revisão selects Conciliador by default (no Web, no Reconcilia, no Importer)
+  await store.setActiveFilterId('review');
+  assert.deepStrictEqual(Array.from(store.quickFilters.product), ['Conciliador']);
+  assert.strictEqual(store._reviewAutoProductFilter, true);
+  assert.deepStrictEqual(
+    Array.from(store.getFilteredDemands().map(t => t.number)).sort((a, b) => a - b),
+    [6001, 6005],
+    'Em Revisão must show only Conciliador tickets by default'
+  );
+
+  // Sidebar count for review matches default Conciliador tickets, while countForFilterAllProducts sees all 5
+  const reviewFilter = store.fixedFilters.find(f => f.id === 'review');
+  assert.strictEqual(store.countForFilter(reviewFilter), 2);
+  assert.strictEqual(store.countForFilterAllProducts(reviewFilter), 5);
+
+  // User can select additional products while in Em Revisão
+  store.quickFilters.product = ['Conciliador', 'Conciliador Web', 'Reconcilia'];
+  store._reviewAutoProductFilter = false;
+  assert.deepStrictEqual(
+    Array.from(store.getFilteredDemands().map(t => t.number)).sort((a, b) => a - b),
+    [6001, 6002, 6003, 6005],
+    'User must be able to include Conciliador Web and Reconcilia in Em Revisão'
+  );
+
+  // Clearing product filter shows all products in Em Revisão
+  store.quickFilters.product = [];
+  assert.strictEqual(store.getFilteredDemands().length, 5);
+
+  // Leaving Em Revisão when auto-applied clears the product filter so other tabs show all products
+  await store.setActiveFilterId('all');
+  await store.setActiveFilterId('review');
+  assert.deepStrictEqual(Array.from(store.quickFilters.product), ['Conciliador']);
+  assert.strictEqual(store._reviewAutoProductFilter, true);
+  await store.setActiveFilterId('all');
+  assert.deepStrictEqual(Array.from(store.quickFilters.product), []);
+  assert.strictEqual(store._reviewAutoProductFilter, false);
+  assert.strictEqual(store.getFilteredDemands().length, 6);
 }
 
 console.log('\n✅ All drawer integration tests passed successfully!');

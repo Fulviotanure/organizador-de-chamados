@@ -44,7 +44,49 @@ function populateDeveloperSelects() {
 
   renderFilterDropdownOptions('assignedTo');
   renderFilterDropdownOptions('reviewer');
+  populateProductSelects();
   populateLabelSelects();
+}
+
+// Populate product dropdowns dynamically from store products & ticket data
+function populateProductSelects() {
+  const prodsMap = new Map();
+  if (window.appStore) {
+    (window.appStore.getProducts?.() || []).forEach(p => {
+      if (p && p.name) {
+        const clean = String(p.name).trim();
+        const key = window.appStore._normalizeSearchText(clean);
+        if (key && !prodsMap.has(key)) prodsMap.set(key, clean);
+      }
+    });
+    if (Array.isArray(window.appStore.demands)) {
+      window.appStore.demands.forEach(t => {
+        const pName = window.appStore.getTicketProductName ? window.appStore.getTicketProductName(t) : (t.product?.name || t.productName || '');
+        const clean = String(pName || '').trim();
+        if (clean) {
+          const key = window.appStore._normalizeSearchText(clean);
+          if (key && !prodsMap.has(key)) prodsMap.set(key, clean);
+        }
+      });
+    }
+  }
+
+  const modalProductSelect = document.getElementById('modalFilterProduct');
+  if (modalProductSelect) {
+    const currentVal = modalProductSelect.value;
+    modalProductSelect.innerHTML = `
+      <option value="">Qualquer Produto</option>
+    `;
+    Array.from(prodsMap.values()).sort((a, b) => a.localeCompare(b)).forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      modalProductSelect.appendChild(opt);
+    });
+    modalProductSelect.value = currentVal || '';
+  }
+
+  renderFilterDropdownOptions('product');
 }
 
 // Populate label dropdowns dynamically from ticket data & master definitions
@@ -117,9 +159,18 @@ function renderFixedFiltersList() {
     const editIconHtml = window.renderIcon ? window.renderIcon('edit') : '✏️';
     const trashIconHtml = window.renderIcon ? window.renderIcon('trash') : '🗑️';
     const currentUserName = window.appStore.currentUser?.name;
-    const filterTitle = (f.id === 'my_tickets' && currentUserName)
+    let filterTitle = (f.id === 'my_tickets' && currentUserName)
       ? `${f.name}: Responsável ou Validador = ${currentUserName}`
       : f.name;
+    if (f.id === 'review' && typeof window.appStore.countForFilterAllProducts === 'function') {
+      const totalAllProds = window.appStore.countForFilterAllProducts(f);
+      const defaultProdName = window.appStore.getDefaultReviewProductName ? window.appStore.getDefaultReviewProductName() : 'Conciliador';
+      if (totalAllProds > count) {
+        filterTitle = `${f.name} — Padrão: ${defaultProdName} (${count}) · Todos os produtos: ${totalAllProds}`;
+      } else {
+        filterTitle = `${f.name} — Padrão: ${defaultProdName}`;
+      }
+    }
 
     item.innerHTML = `
       <div class="filter-item-left">
@@ -164,6 +215,7 @@ function renderFixedFiltersList() {
           }
           window.appStore.activeOverdueDev = null;
           window.appStore.overdueExpanded = true;
+          updateAllFilterDropdownsUI();
           renderFixedFiltersList();
           renderDemands();
           return;
@@ -192,6 +244,7 @@ function renderFixedFiltersList() {
           window.appStore.sortBy = 'number_desc';
         }
       }
+      updateAllFilterDropdownsUI();
       renderFixedFiltersList();
       renderDemands();
     });
@@ -254,6 +307,7 @@ function renderFixedFiltersList() {
             }
             window.appStore.overdueExpanded = true;
             window.appStore.activeOverdueDev = isDevSelected ? null : dev.name;
+            updateAllFilterDropdownsUI();
             renderFixedFiltersList();
             renderDemands();
           });
@@ -558,6 +612,7 @@ function renderTableView(demands) {
         } else {
           window.appStore.activeFilterId = 'all';
         }
+        updateAllFilterDropdownsUI();
         renderFixedFiltersList();
         renderDemands();
       });
@@ -1244,6 +1299,8 @@ function openNewFilterModal() {
   document.getElementById('modalFilterStatus').value = '';
   document.getElementById('modalFilterLabel').value = '';
   document.getElementById('modalFilterType').value = '';
+  const modalProductEl = document.getElementById('modalFilterProduct');
+  if (modalProductEl) modalProductEl.value = '';
   document.getElementById('modalFilterDev').value = '';
   document.getElementById('modalFilterReviewer').value = '';
   document.getElementById('modalFilterDatabase').value = '';
@@ -1282,6 +1339,10 @@ function openEditFilterModal(filter) {
     document.getElementById('modalFilterLabel').value = c.label || (c.labels && c.labels[0]) || '';
   }
   document.getElementById('modalFilterType').value = c.type && c.type[0] ? c.type[0] : '';
+  const modalProductEl = document.getElementById('modalFilterProduct');
+  if (modalProductEl) {
+    modalProductEl.value = c.product || (c.products && c.products[0]) || '';
+  }
   if (c.unassignedOnly || c.developerName === '__NONE__' || c.developerId === '__NONE__') {
     document.getElementById('modalFilterDev').value = '__NONE__';
   } else {
@@ -1330,6 +1391,7 @@ async function saveFilterModal() {
   const statusVal = document.getElementById('modalFilterStatus').value;
   const labelVal = document.getElementById('modalFilterLabel')?.value;
   const typeVal = document.getElementById('modalFilterType').value;
+  const productVal = document.getElementById('modalFilterProduct')?.value;
   const devVal = document.getElementById('modalFilterDev').value;
   const revVal = document.getElementById('modalFilterReviewer')?.value;
   const dbVal = document.getElementById('modalFilterDatabase').value.trim();
@@ -1355,6 +1417,7 @@ async function saveFilterModal() {
   }
 
   if (typeVal) criteria.type = [typeVal];
+  if (productVal) criteria.product = productVal;
   if (devVal === 'CURRENT_USER') {
     criteria.isMyDemands = true;
   } else if (devVal === '__NONE__') {
@@ -1443,6 +1506,72 @@ const filterConfigs = {
         label: name,
         icon: iconMap[name] || '📁'
       }));
+    }
+  },
+  product: {
+    btnId: 'btnFilterProduct',
+    textId: 'btnFilterProductText',
+    badgeId: 'btnFilterProductBadge',
+    clearId: 'btnFilterProductClear',
+    panelId: 'panelFilterProduct',
+    listId: 'listFilterProduct',
+    actionAllId: 'actionProductAll',
+    actionClearId: 'actionProductClear',
+    labelPrefix: 'Produto:',
+    defaultText: 'Todos',
+    pluralText: 'selecionados',
+    getOptions: () => {
+      const prodsMap = new Map();
+      let hasNoProductTickets = false;
+      if (window.appStore) {
+        (window.appStore.getProducts?.() || []).forEach(p => {
+          if (p && p.name) {
+            const clean = String(p.name).trim();
+            const key = window.appStore._normalizeSearchText(clean);
+            if (key && !prodsMap.has(key)) prodsMap.set(key, clean);
+          }
+        });
+        if (Array.isArray(window.appStore.demands)) {
+          window.appStore.demands.forEach(t => {
+            const pName = window.appStore.getTicketProductName ? window.appStore.getTicketProductName(t) : (t.product?.name || t.productName || '');
+            const clean = String(pName || '').trim();
+            if (clean) {
+              const key = window.appStore._normalizeSearchText(clean);
+              if (key && !prodsMap.has(key)) prodsMap.set(key, clean);
+            } else {
+              hasNoProductTickets = true;
+            }
+          });
+        }
+      }
+
+      const iconForProduct = (name) => {
+        const lower = (name || '').toLowerCase();
+        if (lower.includes('web')) return '🌐';
+        if (lower.includes('reconcilia')) return '🔄';
+        if (lower.includes('importer')) return '📥';
+        if (lower.includes('conciliador')) return '💼';
+        return '📦';
+      };
+
+      const sortedNames = Array.from(prodsMap.values()).sort((a, b) => {
+        const la = a.toLowerCase();
+        const lb = b.toLowerCase();
+        if (la === 'conciliador' && lb !== 'conciliador') return -1;
+        if (lb === 'conciliador' && la !== 'conciliador') return 1;
+        return a.localeCompare(b);
+      });
+
+      const list = sortedNames.map(name => ({
+        value: name,
+        label: name,
+        icon: iconForProduct(name)
+      }));
+
+      if (hasNoProductTickets) {
+        list.push({ value: '__NONE__', label: 'Sem produto', icon: '📦', isSpecial: true });
+      }
+      return list;
     }
   },
   assignedTo: {
@@ -1602,17 +1731,17 @@ function updateFilterDropdownButton(key) {
   const count = selectedValues.length;
 
   if (count === 0) {
-    btn.classList.remove('active');
+    btn.classList?.remove('active');
     textEl.textContent = config.defaultText;
     if (badgeEl) badgeEl.style.display = 'none';
     if (clearEl) clearEl.style.display = 'none';
-    btn.removeAttribute('title');
+    btn.removeAttribute?.('title');
   } else if (count === 1) {
-    btn.classList.add('active');
+    btn.classList?.add('active');
     const val = selectedValues[0];
     let label = val;
     if (val === '__NONE__') {
-      label = key === 'assignedTo' ? 'Nenhum' : (key === 'reviewer' ? 'Sem validador' : (key === 'label' ? 'Sem etiquetas' : 'Nenhum'));
+      label = key === 'assignedTo' ? 'Nenhum' : (key === 'reviewer' ? 'Sem validador' : (key === 'label' ? 'Sem etiquetas' : (key === 'product' ? 'Sem produto' : 'Nenhum')));
     } else {
       const options = typeof config.getOptions === 'function' ? config.getOptions() : config.options;
       const found = options.find(o => o.value === val);
@@ -1621,9 +1750,9 @@ function updateFilterDropdownButton(key) {
     textEl.textContent = label;
     if (badgeEl) badgeEl.style.display = 'none';
     if (clearEl) clearEl.style.display = 'inline-flex';
-    btn.setAttribute('title', `${config.labelPrefix} ${label}`);
+    btn.setAttribute?.('title', `${config.labelPrefix} ${label}`);
   } else {
-    btn.classList.add('active');
+    btn.classList?.add('active');
     textEl.textContent = `${count} ${config.pluralText}`;
     if (badgeEl) {
       badgeEl.textContent = count;
@@ -1633,11 +1762,11 @@ function updateFilterDropdownButton(key) {
 
     const options = typeof config.getOptions === 'function' ? config.getOptions() : config.options;
     const names = selectedValues.map(v => {
-      if (v === '__NONE__') return key === 'assignedTo' ? 'Nenhum responsável' : (key === 'reviewer' ? 'Sem validador' : 'Sem etiquetas');
+      if (v === '__NONE__') return key === 'assignedTo' ? 'Nenhum responsável' : (key === 'reviewer' ? 'Sem validador' : (key === 'product' ? 'Sem produto' : 'Sem etiquetas'));
       const f = options.find(o => o.value === v);
       return f ? f.label : v;
     });
-    btn.setAttribute('title', `${config.labelPrefix} ${names.join(', ')}`);
+    btn.setAttribute?.('title', `${config.labelPrefix} ${names.join(', ')}`);
   }
 
   updateClearFiltersButtonState();
@@ -1649,7 +1778,7 @@ function updateClearFiltersButtonState() {
 
   const qf = window.appStore.quickFilters || {};
   let activeCount = 0;
-  ['status', 'type', 'assignedTo', 'reviewer', 'date', 'label'].forEach(k => {
+  ['status', 'type', 'product', 'assignedTo', 'reviewer', 'date', 'label'].forEach(k => {
     const arr = window.appStore._normalizeFilterArray(qf[k]);
     if (arr.length > 0) activeCount += arr.length;
   });
@@ -1657,10 +1786,10 @@ function updateClearFiltersButtonState() {
   if (window.appStore.searchQuery && String(window.appStore.searchQuery).trim()) activeCount += 1;
 
   if (activeCount > 0) {
-    clearBtn.classList.add('has-active-filters');
+    clearBtn.classList?.add('has-active-filters');
     clearBtn.textContent = `✖ Limpar Filtros (${activeCount})`;
   } else {
-    clearBtn.classList.remove('has-active-filters');
+    clearBtn.classList?.remove('has-active-filters');
     clearBtn.textContent = '✖ Limpar Filtros';
   }
 }
@@ -1730,6 +1859,9 @@ function initQuickFilterDropdowns() {
       }
 
       window.appStore.quickFilters[key] = current;
+      if (key === 'product') {
+        window.appStore._reviewAutoProductFilter = false;
+      }
       const row = checkbox.closest('.filter-option-row');
       if (row) row.classList.toggle('selected', checkbox.checked);
 
@@ -1740,6 +1872,9 @@ function initQuickFilterDropdowns() {
     const clearFilter = (e) => {
       e?.stopPropagation();
       window.appStore.quickFilters[key] = [];
+      if (key === 'product') {
+        window.appStore._reviewAutoProductFilter = false;
+      }
       listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
         cb.checked = false;
         cb.closest('.filter-option-row')?.classList.remove('selected');

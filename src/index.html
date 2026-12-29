@@ -138,7 +138,7 @@
           </select>
         </div>
         <div class="sidebar-stats-row" style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.08); font-size: 11px;">
-          <span id="appVersionLabel" style="color: var(--text-muted); font-size: 11px;">Versão v1.0.68</span>
+          <span id="appVersionLabel" style="color: var(--text-muted); font-size: 11px;">Versão v1.0.69</span>
           <button type="button" id="btnCheckUpdates" title="Verificar novas versões no GitHub" style="background: rgba(255,255,255,0.04); border: 1px solid var(--border-color); color: var(--text-secondary); border-radius: 4px; padding: 2px 7px; font-size: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
             <span>🔄</span> Atualizar
           </button>
@@ -237,6 +237,27 @@
                 </div>
               </div>
               <div class="filter-panel-list" id="listFilterType"></div>
+            </div>
+          </div>
+
+          <!-- Produto (Multi-select) -->
+          <div class="filter-dropdown" id="dropdownFilterProduct">
+            <button type="button" class="filter-dropdown-btn" id="btnFilterProduct" title="Filtrar por Produto (Permite selecionar múltiplos)">
+              <span class="filter-btn-prefix">Produto:</span>
+              <span class="filter-btn-text" id="btnFilterProductText">Todos</span>
+              <span class="filter-btn-badge" id="btnFilterProductBadge" style="display: none;">0</span>
+              <span class="filter-btn-clear" id="btnFilterProductClear" title="Limpar filtro de produto" style="display: none;">✕</span>
+              <span class="filter-btn-arrow">▾</span>
+            </button>
+            <div class="filter-dropdown-panel" id="panelFilterProduct" style="display: none;">
+              <div class="filter-panel-header">
+                <span class="filter-panel-title">Produto</span>
+                <div class="filter-panel-actions">
+                  <button type="button" class="filter-action-link" id="actionProductAll">Todos</button>
+                  <button type="button" class="filter-action-link" id="actionProductClear">Limpar</button>
+                </div>
+              </div>
+              <div class="filter-panel-list" id="listFilterProduct"></div>
             </div>
           </div>
 
@@ -1528,6 +1549,17 @@
         </div>
 
         <div class="form-group">
+          <label class="form-label">Filtrar por Produto</label>
+          <select class="form-select" id="modalFilterProduct">
+            <option value="">Qualquer Produto</option>
+            <option value="Conciliador">Conciliador</option>
+            <option value="Conciliador Web">Conciliador Web</option>
+            <option value="Importer">Importer</option>
+            <option value="Reconcilia">Reconcilia</option>
+          </select>
+        </div>
+
+        <div class="form-group">
           <label class="form-label">Responsável Específico</label>
           <select class="form-select" id="modalFilterDev">
             <option value="">Qualquer Desenvolvedor</option>
@@ -2212,7 +2244,7 @@
           <div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <h3 class="modal-title" id="whatsNewModalTitle" style="font-size: 16px; font-weight: 700; color: var(--text-primary);">Novidades da Atualização</h3>
-              <span class="whats-new-version-pill" id="whatsNewVersionBadge">v1.0.68</span>
+              <span class="whats-new-version-pill" id="whatsNewVersionBadge">v1.0.69</span>
             </div>
             <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">Confira os novos recursos e melhorias disponíveis nesta versão</div>
           </div>
@@ -2223,6 +2255,16 @@
       <div class="modal-body whats-new-body">
         <div class="whats-new-feature-list">
           <div class="whats-new-feature-item whats-new-feature-highlight">
+            <div class="whats-new-feature-icon" style="background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #34d399;">💼</div>
+            <div class="whats-new-feature-content">
+              <div class="whats-new-feature-title">Filtro por Produto &amp; Padrão Conciliador em Revisão</div>
+              <div class="whats-new-feature-desc">
+                Novo filtro rápido <strong>Produto</strong> na barra superior e nos filtros fixos. Na fila <strong>Em Revisão</strong>, o filtro já inicia selecionado em <strong>Conciliador</strong> (sem Conciliador Web e sem Reconcilia), permitindo marcar os demais produtos quando desejar.
+              </div>
+            </div>
+          </div>
+
+          <div class="whats-new-feature-item">
             <div class="whats-new-feature-icon" style="background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.4); color: #fda4af;">⏰</div>
             <div class="whats-new-feature-content">
               <div class="whats-new-feature-title">Novos Filtros, Ações Diretas &amp; Lista Completa de Devs</div>
